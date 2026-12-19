@@ -120,7 +120,8 @@ def _axis_section(r: AxisResult, project: Project, figdir: Path) -> list:
         out.append(_p("Frekvence hlavní špičky podle polohy", "h2"))
         rows = [["Test", *poss, "Rozsah"]]
         for label, cells, lo, hi, sp in prow:
-            rows.append([label, *[c.replace(".", ",") for c in cells], f"{cz(lo, 1)}–{cz(hi, 1)} Hz<br/>(±{cz(sp / 2, 1)} %)"])
+            rng = "–" if lo is None else f"{cz(lo, 1)}–{cz(hi, 1)} Hz<br/>(±{cz(sp / 2, 1)} %)"
+            rows.append([label, *[c.replace(".", ",") for c in cells], rng])
         w = 178 * mm
         out.append(_table(rows, [34 * mm] + [(w - 64 * mm) / len(poss)] * len(poss) + [30 * mm]))
         out.append(_p("V závorce zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu, "

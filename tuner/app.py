@@ -1187,8 +1187,9 @@ class ResultsPage(QWizardPage):
         notes = []
         for r in st.results:
             if r.position_peaks:
-                fs = [x.freq for x in r.position_peaks]
-                if len({x.position for x in r.position_peaks}) > 1:
+                strong = [x for x in r.position_peaks if not x.weak]
+                fs = [x.freq for x in strong]
+                if fs and len({x.position for x in strong}) > 1:
                     lo, hi = min(fs), max(fs)
                     notes.append(f"Osa {r.axis}: hlavní rezonance se mezi polohami mění od {lo:.1f} do {hi:.1f} Hz.")
             for _, label, c, n in summarize_clips(r.clips):

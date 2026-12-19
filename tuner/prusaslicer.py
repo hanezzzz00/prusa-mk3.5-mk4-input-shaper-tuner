@@ -76,7 +76,10 @@ class SlicerProfile:
     def max_print_accel(self) -> float:
         vals = [v for k, v in self.accels.items() if k != "first_layer_acceleration" and v]
         top = max(vals) if vals else 4000.0
-        lim = self.machine.get("machine_max_acceleration_extruding") or self.machine.get("machine_max_acceleration_x")
+        # Strop dávají M201 X/Y (machine_max_acceleration_x/_y). machine_max_acceleration_extruding je u profilů
+        # MK3.5 zděděné 1250 (M204 P z MK3); firmware Buddy ho při tisku s M204 S na funkci nepoužije jako strop.
+        xy = [v for k in ("machine_max_acceleration_x", "machine_max_acceleration_y") if (v := self.machine.get(k))]
+        lim = min(xy) if xy else None
         return min(top, lim) if lim else top
 
     @property

@@ -85,7 +85,7 @@ def plot_tests_positions(res: AxisResult, out: Path) -> Path:
         est = next((c for c in chans if c.test_id == tid and c.estimated and c.position == center.position), None)
         if est is not None and est.value.max() > 0.2:
             ax.plot(est.freq, est.value, color=col, linewidth=1.2, linestyle=(0, (4, 3)), label="druhá osa čipu (odhad)")
-        pk = [p for p in res.position_peaks if p.test_id == tid]
+        pk = [p for p in res.position_peaks if p.test_id == tid and not p.weak]
         if pk:
             fs = [p.freq for p in pk]
             ax.annotate(f"hlavní špička {min(fs):.1f}–{max(fs):.1f} Hz", (0.99, 0.92), xycoords="axes fraction",
@@ -159,9 +159,13 @@ def position_matrix(res: AxisResult, project: Project):
         if not pk:
             continue
         label = next(iter(pk.values())).label
-        fs = [p.freq for p in pk.values()]
+        fs = [p.freq for p in pk.values() if not p.weak]
+        cells = [("–" if n not in pk else f"bez výrazné špičky ({pk[n].gain:.1f})" if pk[n].weak
+                  else f"{pk[n].freq:.1f} Hz ({pk[n].gain:.1f})") for n in poss]
+        if not fs:
+            rows.append((label, cells, None, None, None))
+            continue
         spread = (max(fs) - min(fs)) / (sum(fs) / len(fs)) * 100
-        cells = [f"{pk[n].freq:.1f} Hz ({pk[n].gain:.1f})" if n in pk else "–" for n in poss]
         rows.append((label, cells, min(fs), max(fs), spread))
     return poss, rows
 
@@ -171,7 +175,8 @@ def position_table_md(res: AxisResult, project: Project) -> list[str]:
     L = ["### Frekvence hlavní špičky podle polohy",
          "| Test | " + " | ".join(poss) + " | Rozsah |", "|---|" + "---|" * (len(poss) + 1)]
     for label, cells, lo, hi, sp in rows:
-        L.append(f"| {label} | " + " | ".join(cells) + f" | {lo:.1f}–{hi:.1f} Hz (±{sp/2:.1f} %) |")
+        rng = "–" if lo is None else f"{lo:.1f}–{hi:.1f} Hz (±{sp/2:.1f} %)"
+        L.append(f"| {label} | " + " | ".join(cells) + f" | {rng} |")
     L += ["", "V závorce je zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu.", ""]
     return L
 

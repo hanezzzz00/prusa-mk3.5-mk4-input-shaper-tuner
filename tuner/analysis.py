@@ -57,6 +57,10 @@ def test_channels(t: TestRun, z_weight: float = 1.0, z_weight_direct: float = 0.
     zw = z_weight_direct if t.direct else z_weight
     if zw > 0:
         sec = np.clip(SQRT2 * sw.z_column_gain - g, 0, None)
+        if not t.direct:
+            # U křížového testu leží druhá osa čipu ve směru buzení: obsahuje i pohyb motoru (≈ 1),
+            # stejně jako přímý test. Bez odečtení by vznikaly falešné „špičky“ kolem 1.
+            sec = np.clip(sec - 1.0, 0, None)
         b2 = f"test {t.id} druhá osa čipu (odhad)"
         ch.append(Channel(t.id, b2 + (f" @ {pos}" if t.position else ""), f, sec, t.weight * zw, True, pos, b2))
     return ch
@@ -110,6 +114,7 @@ class PositionPeak:
     position: str
     freq: float
     gain: float
+    weak: bool = False  # křížový test bez výrazné rezonance
 
 
 def position_peaks(project: Project, axis: str) -> list[PositionPeak]:
@@ -120,8 +125,13 @@ def position_peaks(project: Project, axis: str) -> list[PositionPeak]:
         y = np.clip(t.main_gain() - 1.0, 0, None) if t.direct else t.main_gain()
         i = int(np.argmax(y))
         f0, h = _parabolic(sw.freq, y, i)
-        out.append(PositionPeak(t.id, f"test {t.id} ({t.sensor_location}, {t.sensor_direction})", t.position_name, f0, h))
+        out.append(PositionPeak(t.id, f"test {t.id} ({t.sensor_location}, {t.sensor_direction})", t.position_name, f0, h,
+                                weak=(not t.direct and h < WEAK_CROSS_GAIN)))
     return out
+
+
+# U křížového testu bez výrazné rezonance (zesílení < 1) je „hlavní špička“ jen šum, rozptyl se z ní nepočítá.
+WEAK_CROSS_GAIN = 1.0
 
 
 # ---------------------------------------------------------------------------
@@ -383,6 +393,38 @@ class AxisResult:
     zv_tune: dict | None
     position_peaks: list[PositionPeak] = field(default_factory=list)
     clips: list = field(default_factory=list)  # [(TestRun, ClipCheck)] s úrovní riziko/ořez
+    variants: list = field(default_factory=list)  # [Variant] ostřejší / vyvážené / víc potlačení
+
+    def variant(self, key: str):
+        return next((v for v in self.variants if v.key == key), None)
+
+
+@dataclass
+class Variant:
+    """Doporučení pro jednu mez vyhlazení (při akceleraci tisku)."""
+
+    key: str  # ostre | vyvazene | potlaceni
+    limit: float  # mm při akceleraci tisku × rezerva
+    pick: TypeFit
+    menu: TypeFit
+
+
+VARIANT_KEYS = ("ostre", "vyvazene", "potlaceni")
+
+
+def variant_limits(target: float) -> dict[str, float]:
+    return {"ostre": round(max(0.06, target - 0.03), 3), "vyvazene": target, "potlaceni": round(target + 0.03, 3)}
+
+
+def smoothing_verdict(mm: float) -> str:
+    """Slovní hodnocení vyhlazení rohů (mm)."""
+    if mm <= 0.08:
+        return "téměř nepostřehnutelné"
+    if mm <= 0.12:
+        return "běžné (výchozí mez Klipperu)"
+    if mm <= 0.16:
+        return "mírně zaoblené rohy"
+    return "výrazné, rohy viditelně zaoblené"
 
 
 def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
@@ -399,11 +441,17 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
     dampings = tuple(dampings)
     m74 = project.weight_adjust_y if axis == "Y" else None
     masses = tuple(project.typical_print_mass_g) if m74 else ()
-    fits = [fit_type(k, resp, peaks, project.print_accel, project.target_smoothing, dampings, m74, masses,
-                     accel_margin=project.accel_margin) for k in types]
+    variants = []
+    fits = None
+    for key, lim in variant_limits(project.target_smoothing).items():
+        vf = [fit_type(k, resp, peaks, project.print_accel, lim, dampings, m74, masses,
+                       accel_margin=project.accel_margin) for k in types]
+        if key == "vyvazene":
+            fits = vf
+        variants.append(Variant(key, lim, pick_ours(vf), pick_ours([tf for tf in vf if tf.type in S.MENU_TYPES])))
     kp = pick_klipper(fits)
-    rec = pick_ours(fits)
-    menu = pick_ours([tf for tf in fits if tf.type in S.MENU_TYPES])
+    rec = next(v for v in variants if v.key == "vyvazene").pick
+    menu = next(v for v in variants if v.key == "vyvazene").menu
     compare = {}
     for name, cfg in project.current.items():
         if axis in cfg:
@@ -415,7 +463,7 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
     wiz_ev = evaluate(S.Shaper(*wiz), resp, peaks, project.target_smoothing, dampings, m74, masses) if wiz else None
     zv = direct[0].sweep.zv_tune if direct else None
     return AxisResult(axis, resp, peaks, dampings, fits, kp, rec, menu, compare, wiz, wiz_ev, zv,
-                      position_peaks(project, axis), clip_checks(project, axis))
+                      position_peaks(project, axis), clip_checks(project, axis), variants)
 
 
 def clip_checks(project: Project, axis: str) -> list:

@@ -20,6 +20,10 @@ def _load(args) -> Project:
         p.print_accel = args.accel
     if getattr(args, "smoothing", None):
         p.target_smoothing = args.smoothing
+    if getattr(args, "perimeter", None):
+        p.perimeter_accel = args.perimeter
+    if getattr(args, "margin", None):
+        p.accel_margin = args.margin
     return p
 
 
@@ -27,11 +31,20 @@ def _analyze(p: Project):
     return [analyze_axis(p, ax) for ax in sorted({t.excited_axis for t in p.tests})]
 
 
-def _print_summary(results):
+def _print_summary(results, project=None):
+    from . import shapers as S
+
     for r in results:
         e = r.recommended.best
         print(f"{r.axis}: {e.shaper.label():18s} {e.shaper.gcode(r.axis)}  (max. odezva {e.max_after:.2f}, "
               f"max. akcelerace {e.max_accel:.0f} mm/s²)")
+        if project is not None:
+            pa = project.perimeter_accel or 3000
+            for v in r.variants:
+                b = v.pick.best
+                print(f"   {v.key:9s} ≤{v.limit:.3f} mm: {b.shaper.label():18s} zbytek {b.max_after_robust:.2f}, "
+                      f"vyhlazení {S.smoothing(b.shaper, pa):.3f} mm @ {pa:.0f}, {S.smoothing(b.shaper, project.print_accel):.3f} mm"
+                      f" @ {project.print_accel:.0f}; z menu {v.menu.best.shaper.label()}")
 
 
 def main(argv=None) -> int:
@@ -44,6 +57,8 @@ def main(argv=None) -> int:
         a.add_argument("-o", "--out", type=Path, help="výstup (analyze: složka, report: soubor .pdf)")
         a.add_argument("--accel", type=float, help="akcelerace tisku [mm/s²] (přepíše project.json)")
         a.add_argument("--smoothing", type=float, help="cílové vyhlazení [mm] (přepíše project.json)")
+        a.add_argument("--perimeter", type=float, help="akcelerace vnějších perimetrů [mm/s²] (přepíše project.json)")
+        a.add_argument("--margin", type=float, help="rezerva akcelerace, např. 1.05 (přepíše project.json)")
 
     t = sub.add_parser("tower", help="vložit M593 po pásmech do nasliceované věže")
     t.add_argument("gcode", type=Path, help="textový .gcode z PrusaSliceru")
@@ -64,7 +79,21 @@ def main(argv=None) -> int:
     r.add_argument("--note", default="")
     r.add_argument("--photo", help="cesta k fotce věže")
 
+    sub.add_parser("slicer", help="vypsat kritéria z profilu vybraného v PrusaSliceru")
+
     args = ap.parse_args(argv)
+
+    if args.cmd == "slicer":
+        from . import prusaslicer
+
+        sp = prusaslicer.load_selected()
+        if not sp:
+            print("PrusaSlicer nenalezen")
+            return 1
+        c = prusaslicer.criteria_from(sp)
+        print(f"tisk: {sp.print_name}\ntiskárna: {sp.printer_name}\nakcelerace: {sp.accels}\nstroj: {sp.machine}")
+        print(f"kritéria: tisk {c.print_accel:.0f} mm/s², vnější perimetry {c.perimeter_accel:.0f} mm/s²")
+        return 0
 
     if args.cmd == "analyze":
         from .report import write_outputs
@@ -72,7 +101,7 @@ def main(argv=None) -> int:
         p = _load(args)
         results = _analyze(p)
         path = write_outputs(p, results, args.out or (args.project.parent / "vysledky"))
-        _print_summary(results)
+        _print_summary(results, p)
         print(f"Souhrn: {path}")
 
     elif args.cmd == "report":
@@ -83,7 +112,7 @@ def main(argv=None) -> int:
         results = _analyze(p)
         out = args.out or (args.project.parent / "vysledky" / "input_shaper_report.pdf")
         build_pdf(p, results, out, load_validation(args.project))
-        _print_summary(results)
+        _print_summary(results, p)
         print(f"Report: {out}")
 
     elif args.cmd == "tower":
