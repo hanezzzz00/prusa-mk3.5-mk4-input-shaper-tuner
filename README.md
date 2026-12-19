@@ -1,69 +1,68 @@
 # Prusa MK3.5/MK4 Input Shaper Tuner
 
-> Neoficiální komunitní nástroj, nejde o produkt ani nástroj Prusa Research. Používáš ho na vlastní riziko.
+**English** | [Čeština](README.cs.md)
 
-Desktopová aplikace pro Windows s průvodcem pro tiskárnu Prusa MK3.5 (MK4, MK4S a MK3.9 experimentálně):
-1. připojí tiskárnu přes USB,
-2. provede měření akcelerometrem po jednotlivých bodech (`M958`), v několika polohách hlavy a podložky,
-3. vyhodnotí všechna měření najednou,
-4. doporučí nastavení input shaperu, které jde rovnou poslat do tiskárny.
+> Unofficial community tool, not a product or tool of Prusa Research. Use at your own risk.
 
-Volitelně vytvoří PDF report a testovací věž. Návrh je v [navrh/input-shaper-tuner-navrh.md](../navrh/input-shaper-tuner-navrh.md).
+A Windows desktop wizard for the Prusa MK3.5 (MK4, MK4S and MK3.9 experimental) that:
+1. connects to the printer over USB,
+2. measures resonances with the accelerometer point by point (`M958`) at several head and bed positions,
+3. evaluates all measurements together,
+4. recommends input shaper settings that can be sent straight to the printer.
 
-## Jak spustit na Windows
+Optionally it creates a PDF report and a test tower. The user interface is currently in Czech only.
 
-**Varianta A: sestavit .exe (jednou)**
-1. Nainstaluj Python 3.11 nebo novější z https://www.python.org/downloads/ (zaškrtni „Add python.exe to PATH“).
-2. Spusť `build_exe.bat` ve složce `app`.
-3. Asi za 5 minut vznikne `InputShaperTuner.exe` o složku výš, vedle složky `app` (~110 MB, jeden soubor, Python už pak nepotřebuje). Python prostředí je v `%LOCALAPPDATA%\InputShaperTuner\buildenv` a dočasné soubory v `%TEMP%`, takže ve složce se zdrojáky (např. na Google Disku) nic navíc nevznikne.
+## Download and run
 
-**Varianta B: spustit bez sestavení:** dvojklik na `run_app.bat` (poprvé nainstaluje balíčky do stejného prostředí v `%LOCALAPPDATA%`).
+A ready-made `InputShaperTuner.exe` (single file, no Python needed) is on the [Releases](https://github.com/hanezzzz00/prusa-mk3.5-mk4-input-shaper-tuner/releases) page.
 
-## MK4, MK4S, MK3.9 (experimentální)
-Aplikace pozná model z `M115`. MK4 má tříosý akcelerometr (volitelný doplněk, X zespodu na topný blok, Y mezi plát a podložku), takže se senzor neotáčí a kolmý směr se měří zároveň. Testy: 1 (hlava, buzení X), 3 (hlava, buzení Y), 4 (podložka, buzení X), 2 (podložka, buzení Y). Kritéria podle profilů MK4IS/MK4S v PrusaSliceru (SPEED: 4000 mm/s² včetně vnějších perimetrů, STRUCTURAL: vnější perimetry 1500). Na skutečné MK4 zatím neověřeno, simulace MK4 skládá data z měření MK3.5.
+**Build the .exe yourself**
+1. Install Python 3.11+ from https://www.python.org/downloads/ (tick "Add python.exe to PATH").
+2. Run `build_exe.bat` in the source folder.
+3. After about 5 minutes `InputShaperTuner.exe` (~110 MB) appears one folder up, next to the source folder. The Python environment lives in `%LOCALAPPDATA%\InputShaperTuner\buildenv` and temporary files in `%TEMP%`, so nothing extra is created in the source folder.
 
-## Průvodce
+**Run from source:** double-click `run_app.bat` (installs packages on first run into the same environment).
 
-| Krok | Co se děje |
+## Wizard
+
+| Step | What happens |
 |---|---|
-| Připojení | Výběr COM portu, `M115` (kontrola MK3.5 a verze firmwaru: do 9.2.0 akcelerometr ±2 g, od 9.2.1 ±4 g), záloha aktuálního `M593`, strop akcelerace stroje (`M201` z `M503`). Volba **Simulace** přehraje měření ze 7. 12. 2026 bez tiskárny. Tlačítko **Otevřít uložené měření** přeskočí rovnou na výsledky. |
-| Nastavení | Testy: rychlý (1, 2), standardní (1, 6, 2), důkladný (1–7). Polohy: jen střed, kříž (5, výchozí), mřížka 3×3. Kritéria: akcelerace z profilu vybraného v PrusaSliceru (pokud je na PC), jinak MK3.5 SPEED (shaper musí unést 4000 mm/s² s rezervou 5 % při vyhlazení 0,12 mm), STRUCTURAL, tichý režim, obecné. Odhad doby měření. |
-| Měření | Pro každý test: pokyn, kam a jak natočit senzor → **Zkontrolovat natočení** (`M958` 20 Hz) → **Spustit měření**: všechny polohy testu za sebou (`G1` do polohy, rozmítání `M958` bod po bodu, živý graf). `M958` nemění shaper a nemůže shodit firmware jako `M959` u křížových testů (ZV tlumení ≥ 1 → chybová obrazovka). Když měřená amplituda dojde blízko rozsahu čipu, poloha se změří znovu se slabším buzením. Po pádu nebo odpojení se aplikace sama znovu připojí a dokončí zbývající polohy. **STOP** = `M112`. |
-| Výsledky | Doporučení pro X a Y s G-kódem, varianta jen z typů v menu tiskárny, srovnání s Klipperem, průvodcem na displeji a původním nastavením. Grafy. Akceleraci a vyhlazení lze změnit a přepočítat. |
-| Použít | **Odeslat do tiskárny** (platí do restartu), **Uložit natrvalo** (`M593 W1`), **Vrátit původní**. Dále **PDF report** a volitelně **testovací věž**. |
+| Connect | Pick the COM port. `M115` checks the model and firmware (up to 9.2.0 the accelerometer range is ±2 g, from 9.2.1 ±4 g), backs up the current `M593` and reads the machine acceleration limit (`M201`). **Simulation** replays a real MK3.5 measurement without a printer. **Open saved measurement** jumps to results. |
+| Settings | Tests: quick (1, 2), standard (1, 6, 2), thorough (1–7). Positions: centre only, cross (5, default), 3×3 grid. Criteria: acceleration from the profile selected in PrusaSlicer (if installed), otherwise MK3.5 SPEED (the shaper must handle 4000 mm/s² with 5 % margin at 0.12 mm smoothing), STRUCTURAL, stealth or generic. Optional sensor note. Time estimate. |
+| Measure | For each test: how to mount and orient the sensor → **Check orientation** (`M958` at 20 Hz) → **Start**: all positions in a row (`G1` to the position, point-by-point `M958` sweep, live plot). Unlike `M959`, `M958` does not change the shaper and cannot crash the firmware on cross-axis tests (ZV damping ≥ 1 → error screen). If the signal gets close to the sensor range, the position is re-measured with lower excitation. After a printer reset or disconnect the app reconnects and finishes the remaining positions. **STOP** = `M112`. |
+| Results | Recommendation for X and Y with G-code, a variant using only shaper types from the printer menu, comparison with Klipper, the on-printer wizard and the previous settings. Plots. Acceleration and smoothing can be changed and recalculated. |
+| Apply | **Send to printer** (until restart), **Save permanently** (`M593 W1`), **Restore original**. Plus **PDF report** and an optional **test tower**. |
 
-Každé měření se ukládá do `Dokumenty\InputShaperTuner\<datum_čas>\`: surové výstupy `test_N_<poloha>.txt` (s hlavičkou: firmware, buzení, poloha), `project.json` a výsledky ve `vysledky\`.
+Each session is saved to `Documents\InputShaperTuner\<date_time>\`: raw outputs `test_N_<position>.txt` (with a header: firmware, excitation, position, sensor note), `project.json` and results in `vysledky\`.
 
-## Příkazová řádka (volitelně)
+## MK4, MK4S, MK3.9 (experimental)
+The model is detected from `M115`. MK4 has a three-axis accelerometer, so the sensor does not need to be rotated and the perpendicular direction is measured at the same time. Tests: 1 (head, X excitation), 3 (head, Y), 4 (bed, X), 2 (bed, Y). Criteria follow the PrusaSlicer MK4IS/MK4S profiles (SPEED: 4000 mm/s² including external perimeters, STRUCTURAL: external perimeters 1500). Not yet verified on a real MK4; the MK4 simulation is assembled from MK3.5 data.
+
+## Command line (optional)
 
 ```
 pip install -r requirements.txt
-python -m tuner analyze data/2026-12-07/project.json      # grafy + souhrn.md
+python -m tuner analyze data/2026-12-07/project.json      # plots + summary
 python -m tuner report  data/2026-12-07/project.json      # PDF
-python -m tuner tower vez.gcode -o vez_X.gcode --band X=EI@58 --band X=EI@55 --fixed Y=EI@49.2
-python -m tuner rate data/2026-12-07/project.json --schedule vez_X.rozvrh.json --score 1=5 2=3
-python -m pytest tests                                     # 25 testů
+python -m tuner tower tower.gcode -o tower_X.gcode --band X=EI@58 --band X=EI@55 --fixed Y=EI@49.2
+python -m pytest tests                                     # 31 tests
 ```
 
-## Struktura
+## Structure
 
-| Soubor | Co dělá |
+| File | Purpose |
 |---|---|
-| `tuner/app.py` | GUI průvodce (PySide6) |
-| `tuner/printer.py` | sériová komunikace, M115/M593/M503/M958/M959, simulátor |
-| `tuner/tests_matrix.py` | testy 1–7, pokyny k senzoru, režimy |
-| `tuner/session.py` | uložení měření (raw + project.json) |
-| `tuner/parse.py` | parser výstupu M959/M958 |
-| `tuner/analysis.py` | odezva osy, špičky, tlumení, výběr shaperu |
-| `tuner/shapers.py` | shapery (vzorce z firmwaru), metriky podle Klipperu |
-| `tuner/report.py`, `tuner/pdf.py` | grafy, souhrn, PDF |
-| `tuner/tower.py`, `tuner/validation.py` | volitelná testová věž a její hodnocení |
-| `tuner/selftest.py` | automatický průchod průvodcem v simulaci (`TUNER_SELFTEST=1`) |
-| `sim_data/` | data pro simulaci (měření 7. 12. 2026) |
+| `tuner/app.py` | GUI wizard (PySide6) |
+| `tuner/printer.py` | serial communication, M115/M593/M503/M958/M959, simulator |
+| `tuner/firmware.py` | firmware versions, sensor range, clipping check |
+| `tuner/criteria.py`, `tuner/prusaslicer.py` | evaluation criteria, PrusaSlicer profile reader |
+| `tuner/tests_matrix.py` | tests 1–7, sensor instructions, modes, positions |
+| `tuner/parse.py`, `tuner/analysis.py` | parser, axis response, peaks, damping, shaper selection |
+| `tuner/shapers.py` | shapers (formulas from the firmware), Klipper-style metrics |
+| `tuner/report.py`, `tuner/pdf.py` | plots, summary, PDF |
+| `tuner/tower.py`, `tuner/validation.py` | optional test tower and its rating |
+| `sim_data/` | reference MK3.5 measurement used for simulation and tests |
 
-## Stav ověření
-- Verze 0.3.2: oprava občasného pádu po měření nebo při zavření (uvolnění běžícího vlákna Qt). project.json se ukládá průběžně po každém měření.
-- Verze 0.3.1: volitelná „Poznámka k senzoru“ v Nastavení (uloží se do měření a reportu), např. pro porovnání senzoru na podložce vepředu a vzadu.
-- Verze 0.3 (MK4 experimentálně) a 0.2: simulace standard × kříž včetně simulovaného pádu tiskárny a opakování kvůli ořezu prošla. Měření přes `M958` po bodech zatím na skutečné tiskárně neběželo.
-- Celý průvodce prošel automaticky v simulaci (Linux, i jako sestavený jednosouborový program). Režim „důkladný“ dává stejný výsledek jako analýza z příkazové řádky (X 2HUMP_EI 64,6 Hz, Y EI 49,2 Hz).
-- **Neověřeno:** běh na Windows a komunikace se skutečnou tiskárnou. Formát odpovědí je převzatý ze zdrojáků firmwaru a z tvých výstupů ze 7. 12.
+## Status
+- 0.3.2: fixed an occasional crash after a measurement or on close; `project.json` is saved after every measurement.
+- Verified on Windows 11 (build and simulation) and on a real MK3.5 with firmware 9.2.0 (point-by-point `M958` measurement). Not yet verified on a real MK4.
