@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
                                QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QWizard,
@@ -29,13 +29,14 @@ from matplotlib.figure import Figure  # noqa: E402
 from . import __version__  # noqa: E402
 from . import criteria as C  # noqa: E402
 from . import shapers as S  # noqa: E402
+from .i18n import tr  # noqa: E402
 from .firmware import FwProfile, check_clipping, profile  # noqa: E402
 from .printer import (Aborted, ConnectionLost, Link, Printer, PrinterError, SerialTransport,  # noqa: E402
                       ShaperBackup, SimulatedTransport, list_ports)
 from .session import new_session_dir, raw_name, save_raw, write_project  # noqa: E402
-from .tests_matrix import POSITION_SETS, Position, TestDef, modes_for, plan, positions  # noqa: E402
+from .tests_matrix import POSITION_SETS, Position, TestDef, modes_for, plan, positions, safe_position  # noqa: E402
 
-APP_NAME = "MK3.5 Input Shaper Tuner"
+APP_NAME = "Prusa MK3.5/MK4 Input Shaper Tuner"
 SIM_KEY = "__SIM__"
 SIM_MK4_KEY = "__SIM_MK4__"
 MODEL_NAMES = {"mk35": "MK3.5", "mk4": "MK4 / MK4S / MK3.9"}
@@ -222,9 +223,9 @@ class LiveCanvas(FigureCanvasQTAgg):
     def reset(self, title: str):
         ax = self.ax
         ax.clear()
-        ax.set_title(title, loc="left", fontsize=10, color="#1f2937")
-        ax.set_xlabel("frekvence [Hz]", color="#64748b")
-        ax.set_ylabel("zesílení [–]", color="#64748b")
+        ax.set_title(tr(title), loc="left", fontsize=10, color="#1f2937")
+        ax.set_xlabel(tr("frekvence [Hz]"), color="#64748b")
+        ax.set_ylabel(tr("zesílení [–]"), color="#64748b")
         ax.grid(True, color="#eef2f7")
         ax.tick_params(colors="#64748b")
         for sp in ("top", "right"):
@@ -237,6 +238,7 @@ class LiveCanvas(FigureCanvasQTAgg):
         self.draw_idle()
 
     def new_series(self, label: str):
+        label = tr(label)
         if self.series and not self.series[-1][1]:
             ln, xs, ys = self.series.pop()
             ln.remove()
@@ -316,6 +318,7 @@ class State:
         self.smoothing = self.criteria.target_smoothing
         self.mode = "standard"
         self.pos_key = "kriz"
+        self.variant = "vyvazene"  # ostre | vyvazene | potlaceni (volba na stránce výsledků)
         self.sensor_note = ""  # kde je senzor upevněný (volitelná poznámka, uloží se k měření)
         self.f_from, self.f_to, self.f_step = 15.0, 100.0, 1.0
         self.out_base = Path.home() / "Documents" / "InputShaperTuner"
@@ -365,6 +368,93 @@ STEPS = [(P_INTRO, "Úvod"), (P_CONNECT, "Připojení"), (P_SETTINGS, "Nastaven�
          (P_RESULTS, "Výsledky"), (P_APPLY, "Použít")]
 
 
+class _LineRelay(QObject):
+    line = Signal(str)
+
+
+class TerminalDialog(QDialog):
+    """Terminál: zobrazuje veškerou komunikaci s tiskárnou a dovolí poslat vlastní G-kód."""
+
+    QUICK = (("M115", "firmware"), ("M105", "teploty"), ("M114", "poloha"), ("M593", "input shaper"), ("M503", "nastavení"))
+
+    def __init__(self, st, parent=None):
+        super().__init__(parent)
+        self.st = st
+        self.setWindowTitle("Terminál tiskárny")
+        self.resize(760, 520)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info_label("<small>Zobrazuje všechno, co aplikace s tiskárnou vyměňuje, i během měření. Vlastní příkazy "
+                                 "jdou rovnou do tiskárny, posílej jen ty, kterým rozumíš. Během měření se posílání "
+                                 "zablokuje.</small>"))
+        self.view = QPlainTextEdit()
+        self.view.setReadOnly(True)
+        self.view.setFont(QFont("Consolas", 9))
+        self.view.setMaximumBlockCount(5000)
+        lay.addWidget(self.view, 1)
+        q = QHBoxLayout()
+        for cmd, hint in self.QUICK:
+            b = QPushButton(cmd)
+            b.setToolTip(hint)
+            b.clicked.connect(lambda _=False, c=cmd: self.send(c))
+            q.addWidget(b)
+        q.addStretch(1)
+        lay.addLayout(q)
+        row = QHBoxLayout()
+        self.inp = QLineEdit()
+        self.inp.setPlaceholderText("G-kód, např. M105")
+        self.inp.setFont(QFont("Consolas", 10))
+        self.inp.returnPressed.connect(lambda: self.send(self.inp.text()))
+        row.addWidget(self.inp, 1)
+        self.b_send = primary(QPushButton("Odeslat"))
+        self.b_send.clicked.connect(lambda: self.send(self.inp.text()))
+        row.addWidget(self.b_send)
+        lay.addLayout(row)
+        self.relay = _LineRelay()
+        self.relay.line.connect(self.view.appendPlainText, Qt.QueuedConnection)
+        self._emit = self.relay.line.emit
+        self._link = None
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self.refresh)
+        self.timer.start(500)
+        self.refresh()
+
+    def refresh(self):
+        pr = self.st.printer
+        link = pr.link if pr else None
+        if link is not self._link:
+            if self._link and self._emit in self._link.listeners:
+                self._link.listeners.remove(self._emit)
+            self._link = link
+            if link:
+                for s in link.log[-300:]:
+                    self.view.appendPlainText(s)
+                link.listeners.append(self._emit)
+            else:
+                self.view.appendPlainText("— tiskárna není připojená —")
+        ok = link is not None and not link.busy
+        self.inp.setEnabled(ok)
+        self.b_send.setEnabled(ok)
+
+    def send(self, cmd: str):
+        cmd = cmd.strip()
+        pr = self.st.printer
+        if not cmd or pr is None or pr.link.busy:
+            return
+        if cmd.upper().startswith(("M112", "M502", "M500")) and QMessageBox.question(
+                self, APP_NAME, f"Opravdu poslat {cmd}?") != QMessageBox.Yes:
+            return
+        self.inp.clear()
+        run_async(self, pr.link.command, cmd, idle_timeout=60,
+                  on_fail=lambda m: self.view.appendPlainText(f"! {m}"))
+
+    def closeEvent(self, e):
+        if self._link and self._emit in self._link.listeners:
+            self._link.listeners.remove(self._emit)
+        self._link = None
+        self.timer.stop()
+        super().closeEvent(e)
+
+
 class SidePanel(QWidget):
     def __init__(self):
         super().__init__()
@@ -391,6 +481,10 @@ class SidePanel(QWidget):
             lay.addWidget(lb)
             self.items[pid] = lb
         lay.addStretch(1)
+        self.b_term = QPushButton("Terminál")
+        self.b_term.setToolTip("Komunikace s tiskárnou a vlastní G-kód")
+        self.b_term.setEnabled(False)
+        lay.addWidget(self.b_term)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color:#94a3b8; font-size:9pt")
@@ -433,7 +527,7 @@ class IntroPage(QWizardPage):
         cl.addWidget(info_label(
             "<p style='margin-top:0'><b>Než začneš</b></p>"
             "<p>Tiskárna má být studená (senzor se upevňuje u trysky), na podložce nic neleží a v dráze os nejsou předměty. "
-            "Nech kabel senzoru volný, aby dosáhl do všech rohů. Aplikace udělá homing a jezdí ve výšce Z 20 mm.</p>"
+            "Nech kabel senzoru volný, aby dosáhl do všech rohů. Aplikace udělá homing a jezdí ve výšce Z 20 mm, u testů se senzorem na podložce ve výšce Z 60 mm, aby se hlava nezachytila o senzor na okraji podložky.</p>"
             "<p>Měří se po jednotlivých bodech příkazem <code>M958</code>. Na rozdíl od <code>M959</code> nemění nastavení "
             "shaperu a nemůže shodit firmware u testů, kde senzor měří kolmo na buzení. Kdyby se tiskárna přesto "
             "restartovala, aplikace se znovu připojí a test zopakuje.</p>"
@@ -442,6 +536,30 @@ class IntroPage(QWizardPage):
             "<p>Bez tiskárny můžeš aplikaci vyzkoušet v režimu <b>Simulace</b> nebo otevřít dřív uložené měření.</p>"))
         lay.addWidget(fr)
         lay.addStretch(1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(QLabel("Jazyk / Language:"))
+        self.lang = QComboBox()
+        self.lang.addItem("Čeština", "cs")
+        self.lang.addItem("English", "en")
+        from . import i18n
+
+        self.lang.setCurrentIndex(1 if i18n.LANG == "en" else 0)
+        self.lang.currentIndexChanged.connect(self.lang_changed)
+        row.addWidget(self.lang)
+        lay.addLayout(row)
+
+    def lang_changed(self, *_):
+        from PySide6.QtCore import QProcess, QSettings
+
+        lang = self.lang.currentData()
+        QSettings("InputShaperTuner", "tuner").setValue("lang", lang)
+        # Překlad se napojí na widgety při startu, proto se aplikace spustí znovu (na úvodní stránce se nic neztratí)
+        args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
+        if os.environ.get("TUNER_SELFTEST"):
+            return
+        QProcess.startDetached(sys.executable, args)
+        QApplication.quit()
 
 
 class ConnectPage(QWizardPage):
@@ -798,6 +916,14 @@ class MeasurePage(QWizardPage):
         cl.addWidget(self.title)
         self.instr = info_label("")
         cl.addWidget(self.instr)
+        self.b_expl = QPushButton("Co tento test měří a jak číst výsledek?")
+        self.b_expl.setCheckable(True)
+        self.b_expl.setStyleSheet("text-align:left; border:none; color:#0f766e; padding:2px 0; background:transparent;")
+        self.expl = info_label("")
+        self.expl.setVisible(False)
+        self.b_expl.toggled.connect(self.expl.setVisible)
+        cl.addWidget(self.b_expl)
+        cl.addWidget(self.expl)
         btns = QHBoxLayout()
         self.b_check = QPushButton("1. Zkontrolovat natočení senzoru")
         self.b_check.clicked.connect(self.check)
@@ -839,9 +965,8 @@ class MeasurePage(QWizardPage):
         n = sum((t.id, p.name) in self.st.done for p in self.st.positions)
         mark = "✓" if n == len(self.st.positions) else ("◐" if n else "○")
         cnt = f"   ({n}/{len(self.st.positions)})" if len(self.st.positions) > 1 else ""
-        loc = "hlava" if t.sensor_location == "hlava" else "podložka"
-        d = "" if t.sensor_direction == "XY" else f" {t.sensor_direction}"
-        return f"{mark}  Test {t.id}: buzení {t.excited_axis}, {loc}{d}{cnt}"
+        k = self.st.tests.index(t) + 1 if t in self.st.tests else 0
+        return f"{mark}  {k}. {t.short()}  ·  typ {t.id}{cnt}"
 
     def refresh_items(self):
         for i, t in enumerate(self.st.tests):
@@ -865,6 +990,7 @@ class MeasurePage(QWizardPage):
                if len(st.positions) > 1 else "")
             + f"<p><small>Kontrola natočení vybudí osu {t.excited_axis} na 20 Hz. Očekávané zesílení: "
               f"{t.expected_low_gain}.</small></p>")
+        self.expl.setText(f"<small>{t.explanation()}</small>")
         self.msg.setText("")
         self.canvas.reset(t.title())
         if st.session_dir:
@@ -892,7 +1018,7 @@ class MeasurePage(QWizardPage):
             w.button(QWizard.CancelButton).setEnabled(not b)
 
     def append_log(self, s: str):
-        self.log.appendPlainText(s)
+        self.log.appendPlainText(tr(s))
 
     # -- kontrola natočení ----------------------------------------------------
     def check(self):
@@ -939,16 +1065,16 @@ class MeasurePage(QWizardPage):
             a = st.accel_for.get(t.id, DEFAULT_ACCEL_MM)
             for k, p in enumerate(todo):
                 emit(f"{EVENT}pos|{k + 1}|{len(todo)}|{p.name}|{a:g}")
-                sw, text = pr.run_sweep(t.excited_axis, st.f_from, st.f_to, st.f_step, p, on_line=emit,
-                                        test_id=t.id, accel_mm=a)
+                sw, text = pr.run_sweep(t.excited_axis, st.f_from, st.f_to, st.f_step, safe_position(t, p),
+                                        on_line=emit, test_id=t.id, accel_mm=a)
                 c = check_clipping(sw, fw)
                 if c and c.level != "ok":
                     a2 = c.suggested_accel_mm(a)
                     if a2 < a:
                         emit(f"{EVENT}clip|{p.name}|{c.peak:.1f}|{c.ratio * 100:.0f}|{a2}")
                         a = a2
-                        sw, text = pr.run_sweep(t.excited_axis, st.f_from, st.f_to, st.f_step, p, on_line=emit,
-                                                test_id=t.id, accel_mm=a)
+                        sw, text = pr.run_sweep(t.excited_axis, st.f_from, st.f_to, st.f_step, safe_position(t, p),
+                                                on_line=emit, test_id=t.id, accel_mm=a)
                 if st.sensor_note:
                     text = f"; senzor: {st.sensor_note}\n" + text
                 save_raw(st.session_dir, t, text, p)
@@ -993,7 +1119,7 @@ class MeasurePage(QWizardPage):
             self.refresh_items()
             a = st.accel_for.get(t.id, DEFAULT_ACCEL_MM)
             low = f" Kvůli rozsahu akcelerometru se měřilo se slabším buzením ({a:g} mm/s²)." if a < DEFAULT_ACCEL_MM else ""
-            self.msg.setText(f"<b style='color:{OK}'>Test {t.id} hotový.</b>{low}")
+            self.msg.setText(f"<b style='color:{OK}'>Test „{t.short()}“ hotový.</b>{low}")
             nxt = next((i for i, x in enumerate(st.tests) if not st.test_done(x)), None)
             if nxt is not None:
                 self.list.setCurrentRow(nxt)
@@ -1107,6 +1233,24 @@ class ResultsPage(QWizardPage):
         self.rec.layout().addLayout(self.rec_lay)
         self.rec_lay.setColumnStretch(3, 1)
         lay.addWidget(self.rec)
+        vrow = QHBoxLayout()
+        vrow.addWidget(QLabel("<b>Priorita:</b>"))
+        self.vgroup = QButtonGroup(self)
+        self.vbtn = {}
+        for key, label in (("ostre", "Ostřejší rohy"), ("vyvazene", "Vyvážené (doporučeno)"),
+                           ("potlaceni", "Víc potlačení vibrací")):
+            rb = QRadioButton(label)
+            rb.setProperty("key", key)
+            self.vgroup.addButton(rb)
+            self.vbtn[key] = rb
+            vrow.addWidget(rb)
+        self.vbtn["vyvazene"].setChecked(True)
+        self.vgroup.buttonToggled.connect(self.variant_changed)
+        vrow.addStretch(1)
+        lay.addLayout(vrow)
+        self.vtable = QTableWidget()
+        self.vtable.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        lay.addWidget(self.vtable)
         self.notes = info_label("")
         lay.addWidget(self.notes)
         self.tabs = QTabWidget()
@@ -1167,8 +1311,11 @@ class ResultsPage(QWizardPage):
                             + (f"<br><small>Kritéria: {p.criteria}. Rezerva akcelerace {round((p.accel_margin - 1) * 100)} %.</small>"
                                if p.criteria else "")
                             + (f"<br><small>Senzor: {p.sensor_note}</small>" if p.sensor_note else ""))
+        self._fill_variants()
         for row, r in enumerate(st.results):
-            e = r.recommended.best
+            v = r.variant(st.variant) or r.variant("vyvazene")
+            e = v.pick.best if v else r.recommended.best
+            menu_e = v.menu.best if v else r.menu_pick.best
             self.rec_lay.addWidget(big_label(f"Osa {r.axis}", 15, color="#0f766e"), row, 0)
             self.rec_lay.addWidget(big_label(e.shaper.label(), 15), row, 1)
             gc = QLineEdit(e.shaper.gcode(r.axis))
@@ -1181,17 +1328,22 @@ class ResultsPage(QWizardPage):
             if p.perimeter_accel:
                 note += f", vyhlazení při {p.perimeter_accel:.0f} mm/s² {S.smoothing(e.shaper, p.perimeter_accel):.3f} mm"
             if e.shaper.type not in S.MENU_TYPES:
-                note += f"<br>Typ není v menu tiskárny. Varianta z menu: <b>{r.menu_pick.best.shaper.label()}</b> " \
-                        f"(odezva {r.menu_pick.best.max_after:.2f})"
+                note += f"<br>Typ není v menu tiskárny. Varianta z menu: <b>{menu_e.shaper.label()}</b> " \
+                        f"(odezva {menu_e.max_after:.2f})"
+            cur = r.compare.get("Původní v tiskárně")
+            if cur and e.max_after_robust >= 0.9 * cur.max_after_robust:
+                note += (f"<br><span style='color:{WARN}'>Proti současnému nastavení ({cur.shaper.label()}, zbytek "
+                         f"{cur.max_after_robust:.2f}) je zlepšení malé. Ponechat současné nastavení je v pořádku.</span>")
             self.rec_lay.addWidget(info_label(note), row, 3)
         notes = []
         for r in st.results:
             if r.position_peaks:
-                strong = [x for x in r.position_peaks if not x.weak]
+                direct_ids = {t.id for t in st.project.tests_for(r.axis) if t.direct}
+                strong = [x for x in r.position_peaks if not x.weak and x.test_id in direct_ids]
                 fs = [x.freq for x in strong]
                 if fs and len({x.position for x in strong}) > 1:
                     lo, hi = min(fs), max(fs)
-                    notes.append(f"Osa {r.axis}: hlavní rezonance se mezi polohami mění od {lo:.1f} do {hi:.1f} Hz.")
+                    notes.append(f"Osa {r.axis}: hlavní rezonance se mezi polohami mění v rozsahu {lo:.1f}–{hi:.1f} Hz.")
             for _, label, c, n in summarize_clips(r.clips):
                 notes.append(f"<span style='color:{WARN}'>Osa {r.axis}, {label}: {c.describe()}"
                              + (", měření mohlo být ořezané." if c.level == "orez" else ", blízko meze akcelerometru.") + "</span>")
@@ -1214,6 +1366,59 @@ class ResultsPage(QWizardPage):
             sc.setWidgetResizable(True)
             self.tabs.addTab(sc, f"Osa {r.axis}")
 
+    def variant_changed(self, *_):
+        b = self.vgroup.checkedButton()
+        if b is None or not self.st.results:
+            return
+        self.st.variant = b.property("key")
+        self.show_results()
+
+    def _fill_variants(self):
+        from .analysis import smoothing_verdict
+
+        st, p = self.st, self.st.project
+        pa = p.perimeter_accel or 3000.0
+        keys = ("ostre", "vyvazene", "potlaceni")
+        names = {"ostre": "Ostřejší rohy", "vyvazene": "Vyvážené", "potlaceni": "Víc potlačení"}
+        # Varianta, která je u všech os stejná jako jiná, se nenabízí zvlášť
+        for k in keys:
+            dup = all((r.variant(k) is None) or r.variant(k).same_as for r in st.results) and k != "vyvazene"
+            self.vbtn[k].setEnabled(not dup)
+            self.vbtn[k].setToolTip("Vychází stejně jako jiná varianta." if dup else "")
+        if not self.vbtn.get(st.variant, self.vbtn["vyvazene"]).isEnabled():
+            st.variant = "vyvazene"
+        self.vgroup.blockSignals(True)
+        self.vbtn[st.variant].setChecked(True)
+        self.vgroup.blockSignals(False)
+        rows = [(r, r.variant(k), k) for r in st.results for k in keys if r.variant(k) and not r.variant(k).same_as]
+        cols = ["Osa", "Varianta", "Filtr", "Zbytek vibrací", f"Vyhlazení perimetry ({pa:.0f})",
+                f"Vyhlazení výplň ({p.print_accel:.0f})", "Hodnocení"]
+        t = self.vtable
+        t.clear()
+        t.setColumnCount(len(cols))
+        t.setRowCount(len(rows))
+        t.setHorizontalHeaderLabels(cols)
+        t.verticalHeader().setVisible(False)
+        for i, (r, v, k) in enumerate(rows):
+            e = v.pick.best
+            s_per, s_pr = S.smoothing(e.shaper, pa), S.smoothing(e.shaper, p.print_accel)
+            same = [names[o.key] for o in r.variants if o.same_as == k]
+            vals = [r.axis, names[k] + (f" (= {', '.join(same)})" if same else ""), e.shaper.label(),
+                    f"{e.max_after_robust:.2f}", f"{s_per:.3f} mm", f"{s_pr:.3f} mm", smoothing_verdict(s_per)]
+            for j, val in enumerate(vals):
+                it = QTableWidgetItem(val)
+                if k == st.variant or st.variant in [o.key for o in r.variants if o.same_as == k]:
+                    f = it.font()
+                    f.setBold(True)
+                    it.setFont(f)
+                t.setItem(i, j, it)
+        t.resizeColumnsToContents()
+        t.horizontalHeader().setStretchLastSection(True)
+        t.resizeRowsToContents()
+        h = t.horizontalHeader().height() + sum(t.rowHeight(i) for i in range(len(rows))) + 6
+        t.setFixedHeight(max(h, 60))
+        t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+
     def _pos_table(self, r) -> QTableWidget:
         from .report import position_matrix
 
@@ -1222,7 +1427,8 @@ class ResultsPage(QWizardPage):
         t.setHorizontalHeaderLabels(["Test", *poss, "Rozsah"])
         t.verticalHeader().setVisible(False)
         for i, (label, cells, lo, hi, sp) in enumerate(rows):
-            for j, v in enumerate([label, *cells, f"{lo:.1f}–{hi:.1f} Hz (±{sp / 2:.1f} %)"]):
+            rng = "–" if lo is None else f"{lo:.1f}–{hi:.1f} Hz (±{sp / 2:.1f} %)"
+            for j, v in enumerate([label, *cells, rng]):
                 t.setItem(i, j, QTableWidgetItem(v))
         t.resizeColumnsToContents()
         t.setMinimumHeight(34 + 28 * len(rows))
@@ -1237,7 +1443,8 @@ class ResultsPage(QWizardPage):
         if r.wizard_eval:
             items.append(("Průvodce na displeji", r.wizard_eval))
         items += list(r.compare.items())
-        cols = ["", "Filtr", "Zbytek na špičkách", "Max. odezva", "±posun", "Vyhlazení", "Max. akcelerace"]
+        cols = ["", "Filtr", "Zbytek na špičkách", "Max. odezva", "±posun",
+                f"Vyhlazení při {self.st.project.print_accel:.0f} mm/s²", "Max. akcelerace"]
         t = QTableWidget(len(items), len(cols))
         t.setHorizontalHeaderLabels(cols)
         t.verticalHeader().setVisible(False)
@@ -1323,7 +1530,11 @@ class ApplyPage(QWizardPage):
     def chosen(self):
         out = []
         for r in self.st.results:
-            e = r.menu_pick.best if self.rb_menu.isChecked() else r.recommended.best
+            v = r.variant(self.st.variant) or r.variant("vyvazene")
+            if v:
+                e = v.menu.best if self.rb_menu.isChecked() else v.pick.best
+            else:
+                e = r.menu_pick.best if self.rb_menu.isChecked() else r.recommended.best
             out.append((r.axis, e.shaper))
         return out
 
@@ -1449,6 +1660,17 @@ class TunerWizard(QWizard):
         self.setPage(P_APPLY, ApplyPage(self.st))
         self.currentIdChanged.connect(self.side.set_current)
         self.side.set_current(P_INTRO)
+        self.term = None
+        self.side.b_term.clicked.connect(self.open_terminal)
+        self._tt = QTimer(self)
+        self._tt.timeout.connect(lambda: self.side.b_term.setEnabled(self.st.printer is not None))
+        self._tt.start(700)
+
+    def open_terminal(self):
+        if self.term is None or not self.term.isVisible():
+            self.term = TerminalDialog(self.st, self)
+        self.term.show()
+        self.term.raise_()
         self.resize(1240, 880)
 
     def done(self, result):
@@ -1490,6 +1712,15 @@ def main() -> int:
             pass
     app = QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
+    from PySide6.QtCore import QLocale, QSettings
+
+    from . import i18n
+
+    lang = os.environ.get("TUNER_LANG") or QSettings("InputShaperTuner", "tuner").value("lang", "")
+    if not lang:
+        lang = "cs" if QLocale.system().name().startswith(("cs", "sk")) else "en"
+    i18n.set_lang(str(lang))
+    i18n.install()
     app.setStyle("Fusion")
     app.setPalette(light_palette())
     app.setStyleSheet(STYLE)

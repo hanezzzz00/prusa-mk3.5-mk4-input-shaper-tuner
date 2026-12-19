@@ -10,7 +10,7 @@ A Windows desktop wizard for the Prusa MK3.5 (MK4, MK4S and MK3.9 experimental) 
 3. evaluates all measurements together,
 4. recommends input shaper settings that can be sent straight to the printer.
 
-Optionally it creates a PDF report and a test tower. The user interface is currently in Czech only.
+Optionally it creates a PDF report and a test tower. The user interface is available in **English and Czech** (switch on the start page); the PDF/Markdown report is in Czech for now.
 
 ## Download and run
 
@@ -29,11 +29,13 @@ A ready-made `InputShaperTuner.exe` (single file, no Python needed) is on the [R
 |---|---|
 | Connect | Pick the COM port. `M115` checks the model and firmware (up to 9.2.0 the accelerometer range is ±2 g, from 9.2.1 ±4 g), backs up the current `M593` and reads the machine acceleration limit (`M201`). **Simulation** replays a real MK3.5 measurement without a printer. **Open saved measurement** jumps to results. |
 | Settings | Tests: quick (1, 2), standard (1, 6, 2), thorough (1–7). Positions: centre only, cross (5, default), 3×3 grid. Criteria: acceleration from the profile selected in PrusaSlicer (if installed), otherwise MK3.5 SPEED (the shaper must handle 4000 mm/s² with 5 % margin at 0.12 mm smoothing), STRUCTURAL, stealth or generic. Optional sensor note. Time estimate. |
-| Measure | For each test: how to mount and orient the sensor → **Check orientation** (`M958` at 20 Hz) → **Start**: all positions in a row (`G1` to the position, point-by-point `M958` sweep, live plot). Unlike `M959`, `M958` does not change the shaper and cannot crash the firmware on cross-axis tests (ZV damping ≥ 1 → error screen). If the signal gets close to the sensor range, the position is re-measured with lower excitation. After a printer reset or disconnect the app reconnects and finishes the remaining positions. **STOP** = `M112`. |
-| Results | Recommendation for X and Y with G-code, a variant using only shaper types from the printer menu, comparison with Klipper, the on-printer wizard and the previous settings. Plots. Acceleration and smoothing can be changed and recalculated. |
+| Measure | For each test: how to mount and orient the sensor → **Check orientation** (`M958` at 20 Hz) → **Start**: all positions in a row (`G1` to the position, point-by-point `M958` sweep, live plot). Unlike `M959`, `M958` does not change the shaper and cannot crash the firmware on cross-axis tests (ZV damping ≥ 1 → error screen). If the signal gets close to the sensor range, the position is re-measured with lower excitation. After a printer reset or disconnect the app reconnects and finishes the remaining positions. **STOP** = `M112`. Tests with the sensor on the bed run at Z 60 mm so the head cannot hit the sensor. Tests are named by what they measure (e.g. "Bed · excitation Y"); the number is only the test type, not the order, and each test has an explanation of how to read it. |
+| Results | Choose a **priority**: sharper corners, balanced (default) or more vibration suppression. For each option you see the filter, residual vibration and corner smoothing at your perimeter and infill accelerations with a plain-language rating. Recommendation for X and Y with G-code, a variant using only shaper types from the printer menu, comparison with Klipper, the on-printer wizard and the previous settings. Plots. Acceleration and smoothing can be changed and recalculated. |
 | Apply | **Send to printer** (until restart), **Save permanently** (`M593 W1`), **Restore original**. Plus **PDF report** and an optional **test tower**. |
 
 Each session is saved to `Documents\InputShaperTuner\<date_time>\`: raw outputs `test_N_<position>.txt` (with a header: firmware, excitation, position, sensor note), `project.json` and results in `vysledky\`.
+
+**Terminal** (side panel, after connecting): shows all communication with the printer, also during measurement, and lets you send your own G-code (blocked while measuring).
 
 ## MK4, MK4S, MK3.9 (experimental)
 The model is detected from `M115`. MK4 has a three-axis accelerometer, so the sensor does not need to be rotated and the perpendicular direction is measured at the same time. Tests: 1 (head, X excitation), 3 (head, Y), 4 (bed, X), 2 (bed, Y). Criteria follow the PrusaSlicer MK4IS/MK4S profiles (SPEED: 4000 mm/s² including external perimeters, STRUCTURAL: external perimeters 1500). Not yet verified on a real MK4; the MK4 simulation is assembled from MK3.5 data.
@@ -64,5 +66,6 @@ python -m pytest tests                                     # 31 tests
 | `sim_data/` | reference MK3.5 measurement used for simulation and tests |
 
 ## Status
+- 0.4: correct acceleration limit from PrusaSlicer profiles (uses M201 X/Y instead of the inherited 1250 "extruding" value), cross-axis tests no longer add false peaks, smoothing shown at print acceleration, priority options, CZ/EN, terminal, safe Z for bed tests. Validated on a real 5-position MK3.5 measurement: X 2HUMP_EI 63 Hz, Y EI 53 Hz (balanced) / 2HUMP_EI 58 Hz (more suppression).
 - 0.3.2: fixed an occasional crash after a measurement or on close; `project.json` is saved after every measurement.
 - Verified on Windows 11 (build and simulation) and on a real MK3.5 with firmware 9.2.0 (point-by-point `M958` measurement). Not yet verified on a real MK4.

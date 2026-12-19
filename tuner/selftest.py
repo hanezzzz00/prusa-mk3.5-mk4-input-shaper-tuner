@@ -81,14 +81,14 @@ def run_selftest(w):
             nxt()
             wait_until(lambda: w.currentPage().ready, s_results)
             return
-        if "Znovu připojeno" in page.msg.text():
+        if ("Znovu připojeno" in page.msg.text() or "Reconnected" in page.msg.text()):
             shot("04b_znovu_pripojeno")
         page.list.setCurrentRow(st.tests.index(todo[0]))
         page.check()
         wait_until(lambda: not page.busy, lambda: run_measure(page, todo[0]))
 
     def run_measure(page, t):
-        if "Znovu připojeno" in page.msg.text():
+        if ("Znovu připojeno" in page.msg.text() or "Reconnected" in page.msg.text()):
             shot("04b_znovu_pripojeno")
         page.measure()
         if len(st.done) == 0:
@@ -101,13 +101,13 @@ def run_selftest(w):
         page = w.currentPage()
         shot("07_pouzit")
         page.send(save=False)
-        wait_until(lambda: "Odesláno" in page.pstatus.text() or "Chyba" in page.pstatus.text(), s_pdf)
+        wait_until(lambda: any(k in page.pstatus.text() for k in ("Odesláno", "Chyba", "Sent", "Error")), s_pdf)
 
     def s_pdf():
         page = w.currentPage()
         print("PRINTER:", page.pstatus.text())
         page.make_pdf()
-        wait_until(lambda: "uložen" in page.rstatus.text() or "Chyba" in page.rstatus.text(), s_end)
+        wait_until(lambda: any(k in page.rstatus.text() for k in ("uložen", "Chyba", "saved", "Error")), s_end)
 
     def s_end():
         page = w.currentPage()
@@ -116,7 +116,8 @@ def run_selftest(w):
         for r in st.results:
             print(f"{r.axis}: {r.recommended.best.shaper.label()} {r.recommended.best.shaper.gcode(r.axis)}")
         mlog = w.page(3).log.toPlainText()
-        print("RECONNECTS:", mlog.count("znovu připojeno"), "| CLIP RERUNS:", mlog.count("slabším buzením"))
+        print("RECONNECTS:", mlog.count("znovu připojeno") + mlog.count("reconnected"), "| CLIP RERUNS:",
+              mlog.count("slabším buzením") + mlog.count("weaker excitation"))
         print("SELFTEST OK", st.project_json)
         QApplication.exit(0)
 

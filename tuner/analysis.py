@@ -31,6 +31,10 @@ class Channel:
     direct: bool = False
 
 
+def _loc(t) -> str:
+    return "podložka" if t.sensor_location == "podlozka" else "hlava"
+
+
 def test_channels(t: TestRun, z_weight: float = 1.0, z_weight_direct: float = 0.0) -> list[Channel]:
     """Kanály jednoho testu.
 
@@ -47,12 +51,12 @@ def test_channels(t: TestRun, z_weight: float = 1.0, z_weight_direct: float = 0.
     if t.xyz:
         # Tříosý senzor (MK4): směr buzení i kolmý směr jsou skutečně změřené, nic se neodhaduje.
         other = "Y" if t.excited_axis == "X" else "X"
-        base = f"test {t.id} ({t.sensor_location}, {t.excited_axis})"
-        b2 = f"test {t.id} ({t.sensor_location}, {other} kolmo)"
+        base = f"typ {t.id} ({_loc(t)}, {t.excited_axis})"
+        b2 = f"typ {t.id} ({_loc(t)}, {other} kolmo)"
         return [Channel(t.id, base + (f" @ {pos}" if t.position else ""), f, main, t.weight, False, pos, base, t.direct),
                 Channel(t.id, b2 + (f" @ {pos}" if t.position else ""), f, sw.axis_gain(other).copy(), t.weight,
                         False, pos, b2)]
-    base = f"test {t.id} ({t.sensor_location}, {t.sensor_direction})"
+    base = f"typ {t.id} ({_loc(t)}, {t.sensor_direction})"
     ch = [Channel(t.id, base + (f" @ {pos}" if t.position else ""), f, main, t.weight, False, pos, base, t.direct)]
     zw = z_weight_direct if t.direct else z_weight
     if zw > 0:
@@ -61,7 +65,7 @@ def test_channels(t: TestRun, z_weight: float = 1.0, z_weight_direct: float = 0.
             # U křížového testu leží druhá osa čipu ve směru buzení: obsahuje i pohyb motoru (≈ 1),
             # stejně jako přímý test. Bez odečtení by vznikaly falešné „špičky“ kolem 1.
             sec = np.clip(sec - 1.0, 0, None)
-        b2 = f"test {t.id} druhá osa čipu (odhad)"
+        b2 = f"typ {t.id} druhá osa čipu (odhad)"
         ch.append(Channel(t.id, b2 + (f" @ {pos}" if t.position else ""), f, sec, t.weight * zw, True, pos, b2))
     return ch
 
@@ -125,7 +129,7 @@ def position_peaks(project: Project, axis: str) -> list[PositionPeak]:
         y = np.clip(t.main_gain() - 1.0, 0, None) if t.direct else t.main_gain()
         i = int(np.argmax(y))
         f0, h = _parabolic(sw.freq, y, i)
-        out.append(PositionPeak(t.id, f"test {t.id} ({t.sensor_location}, {t.sensor_direction})", t.position_name, f0, h,
+        out.append(PositionPeak(t.id, f"typ {t.id} ({_loc(t)}, {t.sensor_direction})", t.position_name, f0, h,
                                 weak=(not t.direct and h < WEAK_CROSS_GAIN)))
     return out
 
@@ -213,6 +217,9 @@ def find_axis_peaks(resp: AxisResponse, min_height: float = 0.5, rel_prominence:
         else:
             peaks.append(Peak(f0, float(np.interp(f0, f, resp.combined)), z, [] if label == "součet" else [label]))
     peaks = [p for p in peaks if p.height >= 0.15 * resp.combined.max()]
+    # Špička jen v součtu, kterou žádný test sám nepotvrdí (slabé křížové kanály se sečtou), se nehodnotí.
+    if resp.channels:
+        peaks = [p for p in peaks if p.seen_in]
     peaks.sort(key=lambda p: p.freq)
     return peaks
 
@@ -417,6 +424,7 @@ class Variant:
     limit: float  # mm při akceleraci tisku × rezerva
     pick: TypeFit
     menu: TypeFit
+    same_as: str | None = None  # prakticky shodná s jinou variantou (v nabídce se nezobrazí zvlášť)
 
 
 VARIANT_KEYS = ("ostre", "vyvazene", "potlaceni")
@@ -458,7 +466,14 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
                        accel_margin=project.accel_margin) for k in types]
         if key == "vyvazene":
             fits = vf
-        variants.append(Variant(key, lim, pick_ours(vf), pick_ours([tf for tf in vf if tf.type in S.MENU_TYPES])))
+        v = Variant(key, lim, pick_ours(vf), pick_ours([tf for tf in vf if tf.type in S.MENU_TYPES]))
+        for o in variants:  # prakticky stejná volba jako už nalezená varianta -> sloučit
+            a, b = o.pick.best, v.pick.best
+            if (a.shaper.type == b.shaper.type and abs(a.shaper.freq - b.shaper.freq) <= 0.03 * a.shaper.freq
+                    and abs(a.max_after_robust - b.max_after_robust) <= 0.05 * max(a.max_after_robust, 0.01)):
+                v.same_as = o.key
+                break
+        variants.append(v)
     kp = pick_klipper(fits)
     rec = next(v for v in variants if v.key == "vyvazene").pick
     menu = next(v for v in variants if v.key == "vyvazene").menu

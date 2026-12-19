@@ -107,7 +107,7 @@ def _axis_section(r: AxisResult, project: Project, figdir: Path) -> list:
     out: list = [PageBreak(), _p(f"Osa {r.axis}", "h1")]
     tests = [t for t in project.tests_for(r.axis) if t.position_name == "střed"] or project.tests_for(r.axis)
     desc = "; ".join(
-        f"test {t.id}: senzor na {'hlavě' if t.sensor_location == 'hlava' else 'podložce'}, směr {t.sensor_direction}"
+        f"typ {t.id}: senzor na {'hlavě' if t.sensor_location == 'hlava' else 'podložce'}, směr {t.sensor_direction}"
         + (" (přímý)" if t.direct else "") for t in tests)
     out.append(_p(f"Buzení osou {r.axis}. {desc}. Nejvyšší odezva bez filtru: <b>{cz(r.response.combined.max())}</b>."))
     out.append(_img(plot_tests(r, figdir)))

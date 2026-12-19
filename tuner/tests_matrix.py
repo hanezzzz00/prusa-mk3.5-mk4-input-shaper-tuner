@@ -22,10 +22,28 @@ class TestDef:
     def expected_low_gain(self) -> str:
         return "asi 1 (díl kopíruje pohyb motoru)" if self.direct else "blízko 0 (díl se s motorem nehýbe)"
 
+    @property
+    def loc_label(self) -> str:
+        return "hlava" if self.sensor_location == "hlava" else "podložka"
+
+    def short(self) -> str:
+        """Krátký popis bez čísla: „Hlava · buzení X“."""
+        return f"{self.loc_label.capitalize()} · buzení {self.excited_axis}" + ("" if self.direct else " · kolmo")
+
     def title(self) -> str:
-        loc = "hlava" if self.sensor_location == "hlava" else "podložka"
-        d = "" if self.sensor_direction == "XY" else f", směr {self.sensor_direction}"
-        return f"Test {self.id}: buzení {self.excited_axis}, senzor {loc}{d}"
+        d = "" if self.sensor_direction == "XY" else f", senzor ve směru {self.sensor_direction}"
+        return f"{self.short()}{d} (typ testu {self.id})"
+
+    def explanation(self) -> str:
+        """Co test měří a jak číst výsledek (zobrazí se v průvodci)."""
+        what = {"hlava": "hlavy (extruderu)", "podlozka": "podložky"}[self.sensor_location]
+        if self.direct:
+            return (f"Přímý test: motor osy {self.excited_axis} kmitá na jednotlivých frekvencích a senzor měří pohyb {what} "
+                    f"ve stejném směru. Zesílení 1 znamená, že díl jen kopíruje motor. Špička nad 1 je rezonance, "
+                    f"kterou má input shaper osy {self.excited_axis} potlačit. Tohle je hlavní podklad pro doporučení.")
+        return (f"Křížový test: budí se osa {self.excited_axis}, ale senzor měří {what} v jiném směru. Zjišťuje, jestli se "
+                f"kmitání přenáší napříč (rám, převislý motor, vůle). Zesílení blízko 0 je v pořádku. Špičky nad 1 "
+                f"se při výběru shaperu osy {self.excited_axis} berou v úvahu, slabší se ignorují jako šum.")
 
 
 TESTS = {
@@ -49,9 +67,9 @@ TESTS = {
 ORDER = ["1", "6", "5", "3", "4", "2", "7"]
 
 MODES = {
-    "rychly": ("Rychlý (testy 1, 2)", ["1", "2"]),
-    "standard": ("Standardní (testy 1, 2, 6) – doporučeno", ["1", "6", "2"]),
-    "dukladny": ("Důkladný (testy 1–7)", ORDER),
+    "rychly": ("Rychlý (2 testy: hlava X, podložka Y)", ["1", "2"]),
+    "standard": ("Standardní (3 testy: + hlava při buzení Y) – doporučeno", ["1", "6", "2"]),
+    "dukladny": ("Důkladný (všech 7 typů testů)", ORDER),
 }
 
 
@@ -71,9 +89,9 @@ TESTS_MK4 = {
 }
 ORDER_MK4 = ["1", "3", "4", "2"]
 MODES_MK4 = {
-    "rychly": ("Rychlý (testy 1, 2)", ["1", "2"]),
-    "standard": ("Standardní (testy 1, 3, 2) – doporučeno", ["1", "3", "2"]),
-    "dukladny": ("Důkladný (testy 1–4)", ORDER_MK4),
+    "rychly": ("Rychlý (2 testy: hlava X, podložka Y)", ["1", "2"]),
+    "standard": ("Standardní (3 testy: + hlava při buzení Y) – doporučeno", ["1", "3", "2"]),
+    "dukladny": ("Důkladný (všechny 4 typy testů)", ORDER_MK4),
 }
 
 
@@ -112,6 +130,19 @@ class Position:
 
 
 CENTER = Position("střed", 125, 105)
+
+# Senzor na okraji podložky: hlava musí jet tak vysoko, aby se o něj nemohla zachytit ani v krajních polohách
+# (vpředu/vzadu je tryska přímo nad okrajem podložky). Výška osy X rezonanci podložky prakticky nemění.
+BED_SENSOR_Z = 60.0
+
+
+def safe_position(test: "TestDef", pos: Position) -> Position:
+    """Poloha, do které se skutečně jede: u senzoru na podložce zvednutá hlava."""
+    from dataclasses import replace
+
+    if test.sensor_location == "podlozka" and pos.z < BED_SENSOR_Z:
+        return replace(pos, z=BED_SENSOR_Z)
+    return pos
 _XL, _XR, _YF, _YB = 35, 215, 25, 185
 
 POSITION_SETS = {

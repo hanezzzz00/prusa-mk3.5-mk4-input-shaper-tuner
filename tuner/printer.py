@@ -256,8 +256,23 @@ class Link:
     def __init__(self, transport):
         self.t = transport
         self.log: list[str] = []
+        self.listeners: list = []  # funkce (řádek) volané pro každý odeslaný ("> ") i přijatý ("< ") řádek
         self._abort = threading.Event()
         self._lock = threading.Lock()
+
+    def _log(self, s: str) -> None:
+        self.log.append(s)
+        if len(self.log) > 20000:
+            del self.log[:5000]
+        for fn in list(self.listeners):
+            try:
+                fn(s)
+            except Exception:  # noqa: BLE001
+                pass
+
+    @property
+    def busy(self) -> bool:
+        return self._lock.locked()
 
     def abort(self) -> None:
         self._abort.set()
@@ -269,7 +284,7 @@ class Link:
             ln = self.t.read_line()
             if ln is not None:
                 got.append(ln)
-                self.log.append("< " + ln)
+                self._log("< " + ln)
         return got
 
     def command(self, line: str, on_line: LineCallback | None = None, idle_timeout: float = 30.0,
@@ -277,7 +292,7 @@ class Link:
         """Pošle příkaz a vrátí řádky až do `ok`."""
         with self._lock:
             self._abort.clear()
-            self.log.append("> " + line)
+            self._log("> " + line)
             self.t.write_line(line)
             lines: list[str] = []
             start = last = time.time()
@@ -293,7 +308,7 @@ class Link:
                         raise PrinterError(f"příkaz trvá příliš dlouho ({line})")
                     continue
                 last = now
-                self.log.append("< " + ln)
+                self._log("< " + ln)
                 s = ln.strip()
                 if s.lower() in _RESET_MARKERS:
                     raise ConnectionLost(f"tiskárna se během příkazu restartovala ({line})")

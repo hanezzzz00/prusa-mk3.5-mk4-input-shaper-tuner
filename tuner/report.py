@@ -163,6 +163,8 @@ def position_matrix(res: AxisResult, project: Project):
         if not pk:
             continue
         label = next(iter(pk.values())).label
+        if not any(t.direct for t in project.tests_for(res.axis) if t.id == tid):
+            label += " – křížový, orientačně"
         fs = [p.freq for p in pk.values() if not p.weak]
         cells = [("–" if n not in pk else f"bez výrazné špičky ({pk[n].gain:.1f})" if pk[n].weak
                   else f"{pk[n].freq:.1f} Hz ({pk[n].gain:.1f})") for n in poss]
