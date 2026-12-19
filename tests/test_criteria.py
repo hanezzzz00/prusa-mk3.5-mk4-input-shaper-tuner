@@ -1,0 +1,24 @@
+from tuner import criteria as C
+from tuner.prusaslicer import criteria_from, load_selected
+
+
+def test_default_is_mk35_speed():
+    c = C.get(None)
+    assert c.key == "mk35_speed" and c.print_accel == 4000 and c.accel_margin == 1.05
+
+
+def test_prusaslicer_user_preset_inherits_vendor(tmp_path):
+    (tmp_path / "vendor").mkdir()
+    (tmp_path / "print").mkdir()
+    (tmp_path / "vendor" / "PrusaResearch.ini").write_text(
+        "[print:*MK3.5*]\ndefault_acceleration = 2500\ninfill_acceleration = 4000\n"
+        "[print:0.20mm SPEED @MK3.5 0.4]\ninherits = *MK3.5*\nexternal_perimeter_acceleration = 3000\n"
+        "[printer:*MK35*]\nmachine_max_acceleration_extruding = 4000,2500\nmachine_max_acceleration_x = 4000,2500\n"
+        "[printer:Original Prusa MK3.5 0.4 nozzle]\ninherits = *MK35*\n", encoding="utf-8")
+    (tmp_path / "print" / "Moje.ini").write_text("inherits = 0.20mm SPEED @MK3.5 0.4\ninfill_speed = 200\n", encoding="utf-8")
+    (tmp_path / "PrusaSlicer.ini").write_text("[presets]\nprint = Moje\nprinter = Original Prusa MK3.5 0.4 nozzle\n",
+                                              encoding="utf-8")
+    sp = load_selected(tmp_path)
+    assert sp.max_print_accel == 4000 and sp.perimeter_accel == 3000
+    c = criteria_from(sp)
+    assert c.print_accel == 4000 and "Moje" in c.name

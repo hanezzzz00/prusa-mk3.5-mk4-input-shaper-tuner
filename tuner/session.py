@@ -1,0 +1,67 @@
+"""Uložení měření z aplikace do složky projektu (raw výstupy + project.json)."""
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+
+from .printer import ShaperBackup
+from .tests_matrix import Position, TestDef
+
+DEFAULT_COMPARE = {
+    "Tovární": {"X": ["MZV", 50.7], "Y": ["MZV", 40.6]},
+}
+
+
+def new_session_dir(base: Path) -> Path:
+    d = base / datetime.now().strftime("%Y-%m-%d_%H%M")
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def raw_name(test: TestDef, position: Position | None) -> str:
+    return f"test_{test.id}.txt" if position is None else f"test_{test.id}_{position.slug}.txt"
+
+
+def save_raw(folder: Path, test: TestDef, text: str, position: Position | None = None) -> Path:
+    p = folder / raw_name(test, position)
+    p.write_text(text, encoding="utf-8")
+    return p
+
+
+def write_project(folder: Path, tests: list[TestDef], printer_label: str, print_accel: float, smoothing: float,
+                  backup: ShaperBackup | None, positions: list[Position] | None = None,
+                  firmware: str = "", criteria=None, sensor_note: str = "") -> Path:
+    compare = {}
+    if backup:
+        cur = {}
+        for a in (backup.x, backup.y):
+            if a.type:
+                cur[a.axis] = [a.type, round(a.freq, 2)]
+        if cur:
+            compare["Původní v tiskárně"] = cur
+    compare.update(DEFAULT_COMPARE)
+    cfg = {
+        "name": f"Měření {datetime.now().strftime('%d. %m. %Y %H:%M').lstrip('0')}",
+        "printer": printer_label,
+        "firmware": firmware,
+        "sensor_note": sensor_note,
+        "criteria": criteria.name if criteria else "",
+        "accel_margin": criteria.accel_margin if criteria else 1.1,
+        "perimeter_accel": criteria.perimeter_accel if criteria else 0,
+        "print_accel": print_accel,
+        "target_smoothing": smoothing,
+        "typical_print_mass_g": list(criteria.masses) if criteria else [100, 300],
+        "weight_adjust_y": ({"frequency_delta": backup.weight_adjust[0], "mass_limit": backup.weight_adjust[1]}
+                            if backup and backup.weight_adjust else {"frequency_delta": 0, "mass_limit": 0}),
+        "compare": compare,
+        "tests": [
+            {"id": t.id, "file": raw_name(t, pos), "excited_axis": t.excited_axis,
+             "sensor_location": t.sensor_location, "sensor_direction": t.sensor_direction,
+             **({"position": pos.to_json()} if pos else {})}
+            for t in tests for pos in (positions or [None]) if (folder / raw_name(t, pos)).exists()
+        ],
+    }
+    p = folder / "project.json"
+    p.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+    return p
