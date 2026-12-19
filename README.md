@@ -67,5 +67,6 @@ python -m pytest tests                                     # 31 tests
 
 ## Status
 - 0.4: correct acceleration limit from PrusaSlicer profiles (uses M201 X/Y instead of the inherited 1250 "extruding" value), cross-axis tests no longer add false peaks, smoothing shown at print acceleration, priority options, CZ/EN, terminal, safe Z for bed tests. Validated on a real 5-position MK3.5 measurement: X 2HUMP_EI 63 Hz, Y EI 53 Hz (balanced) / 2HUMP_EI 58 Hz (more suppression).
+- 0.4.1: PDF report, summary and plots in the selected language (English or Czech); the priority table fits the window.
 - 0.3.2: fixed an occasional crash after a measurement or on close; `project.json` is saved after every measurement.
 - Verified on Windows 11 (build and simulation) and on a real MK3.5 with firmware 9.2.0 (point-by-point `M958` measurement). Not yet verified on a real MK4.
