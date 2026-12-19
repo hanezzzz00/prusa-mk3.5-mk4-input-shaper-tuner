@@ -311,6 +311,7 @@ class State:
         self.fw: FwProfile = profile(None)
         self.backup: ShaperBackup | None = None
         self.machine_accel: float | None = None
+        self.m503: list[str] = []  # výpis M503 při připojení (uloží se k měření)
         self.model = "mk35"  # mk35 | mk4 (podle M115)
         self.criteria: C.Criteria = C.get(None)
         self.slicer = None  # prusaslicer.SlicerProfile, je-li na PC
@@ -627,6 +628,7 @@ class ConnectPage(QWizardPage):
         def done(res):
             pr, info, backup, cap = res
             st.printer, st.backup, st.machine_accel = pr, backup, cap
+            st.m503 = list(getattr(pr, "m503", []) or [])
             st.firmware, st.fw = info.firmware, info.fw
             st.model = info.model if info.model != "?" else "mk35"
             st.printer_label = f"{info.machine}, {info.firmware}" + (tr(" (simulace)") if pr.simulated else "")
@@ -730,13 +732,33 @@ class SettingsPage(QWizardPage):
         form.addRow("Profil:", self.crit)
         self.acc = self._spin(500, 20000, st.print_accel, 0, " mm/s²")
         self.acc.valueChanged.connect(self.edited)
-        form.addRow("Shaper musí unést akceleraci:", self.acc)
+        form.addRow("Akcelerace vnějších perimetrů:", self.acc)
         self.sm = self._spin(0.05, 0.3, st.smoothing, 3, " mm")
         self.sm.setSingleStep(0.01)
         self.sm.valueChanged.connect(self.edited)
         form.addRow("Max. vyhlazení rohů:", self.sm)
         self.crit_note = info_label("")
         form.addRow("", self.crit_note)
+        # Tiskárna hlásí nižší strop M201 než profil: uživatel vybere, podle čeho hodnotit (výchozí je profil)
+        self.capbox = QGroupBox("Tiskárna hlásí nižší strop akcelerace než profil")
+        cb = QVBoxLayout(self.capbox)
+        self.cap_printer = QRadioButton("")
+        self.cap_profile = QRadioButton("")
+        self.cap_profile.setChecked(True)  # G-kód z PrusaSliceru na začátku tisku M201 přepíše (ověřeno na tisku)
+        for b in (self.cap_printer, self.cap_profile):
+            b.toggled.connect(self.crit_changed)
+            cb.addWidget(b)
+        self.capbox.setToolTip(
+            "Firmware nikdy nejede rychleji, než dovolí M201. Hodnotu nastavuje G-kód tisku (profil ji může posílat "
+            "před každou vrstvou), tichý režim nebo výchozí nastavení firmwaru. Zjistíš ji v Terminálu příkazem M201: "
+            "pošli ho po zapnutí tiskárny a po dokončení tisku. Ručně ji zvedne M201 X4000 Y4000 (bez M500 platí do vypnutí).")
+        cb.setContentsMargins(10, 6, 10, 6)
+        cb.setSpacing(4)
+        self.capbox.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
+        self.capbox.setMinimumHeight(86)
+        self.capbox.setVisible(False)
+        self._low = False
+        form.addRow("", self.capbox)
         outer.addWidget(g)
 
         g = QGroupBox("Rozsah a ukládání")
@@ -836,19 +858,32 @@ class SettingsPage(QWizardPage):
         self._filling = True
         acc = c.print_accel
         cap = self.st.machine_accel
-        if cap and cap < acc:
-            acc = cap
+        low = self._low = bool(cap and cap + 0.5 < acc)
+        self.capbox.setVisible(low)
+        if low:
+            self.cap_printer.setText(f"Podle stropu tiskárny: {cap:.0f} mm/s² (rychleji nepojede)")
+            self.cap_profile.setText(f"Podle profilu: {acc:.0f} mm/s² (když tisk strop zvedne; ověř v Terminálu: M201)")
+            if self.cap_printer.isChecked():
+                acc = cap
         self.acc.setValue(acc)
         self.sm.setValue(c.target_smoothing)
         self._filling = False
-        extra = (f" Strop stroje z tiskárny (M201): {cap:.0f} mm/s²." if cap else "")
+        if low:
+            extra = (f" <b style='color:{WARN}'>Tiskárna teď hlásí strop M201 {cap:.0f} mm/s², nižší než profil "
+                     f"({c.print_accel:.0f} mm/s²).</b>")
+        elif cap:
+            extra = f" Strop stroje z tiskárny (M201): {cap:.0f} mm/s²."
+        else:
+            extra = ""
         self.crit_note.setText(f"<small>{c.note}{extra} Vyhlazení 0,12 mm je výchozí hodnota Klipperu.</small>")
 
     def edited(self, *_):
         if self._filling:
             return
         c = self.crit.currentData()
-        if c is not None and (abs(self.acc.value() - c.print_accel) > 0.5 or abs(self.sm.value() - c.target_smoothing) > 1e-4):
+        capped = self._low and self.cap_printer.isChecked()
+        target = self.st.machine_accel if capped else (c.print_accel if c is not None else 0)
+        if c is not None and (abs(self.acc.value() - target) > 0.5 or abs(self.sm.value() - c.target_smoothing) > 1e-4):
             self._filling = True
             self.crit.setCurrentIndex(self.crit.count() - 1)
             self._filling = False
@@ -876,15 +911,18 @@ class SettingsPage(QWizardPage):
         c = self.crit.currentData()
         if c is None:
             c = C.Criteria("vlastni", "Vlastní", st.print_accel, 0, st.smoothing, 1.05)
-        elif abs(c.print_accel - st.print_accel) > 0.5:  # omezeno stropem stroje
+        elif abs(c.print_accel - st.print_accel) > 0.5:  # vybraný strop tiskárny M201 (viditelná volba)
             from dataclasses import replace
 
-            c = replace(c, print_accel=st.print_accel)
+            c = replace(c, name=c.name + f" (strop tiskárny M201 {st.print_accel:.0f} mm/s², profil {c.print_accel:.0f})",
+                        print_accel=st.print_accel)
         st.criteria = c
         st.out_base = Path(self.outdir.text())
         st.sensor_note = self.note.currentText().strip()
         try:
             st.session_dir = new_session_dir(st.out_base)
+            if st.m503:
+                (st.session_dir / "tiskarna_M503.txt").write_text("\n".join(st.m503) + "\n", encoding="utf-8")
         except OSError as e:
             QMessageBox.warning(self, APP_NAME, f"Složku nejde vytvořit: {e}")
             return False
@@ -1205,7 +1243,7 @@ class ResultsPage(QWizardPage):
         self.setTitle("Výsledky a doporučené nastavení")
         lay = QVBoxLayout(self)
         top = QHBoxLayout()
-        top.addWidget(QLabel("Shaper musí unést:"))
+        top.addWidget(QLabel("Akcelerace vnějších perimetrů:"))
         self.acc = QDoubleSpinBox()
         self.acc.setRange(500, 20000)
         self.acc.setDecimals(0)
@@ -1375,6 +1413,7 @@ class ResultsPage(QWizardPage):
 
         st, p = self.st, self.st.project
         pa = p.perimeter_accel or 3000.0
+        ia = p.infill_accel or p.print_accel  # výplň: jen pro informaci, vyhlazení tam není vidět
         keys = ("ostre", "vyvazene", "potlaceni")
         names = {"ostre": "Ostřejší rohy", "vyvazene": "Vyvážené", "potlaceni": "Víc potlačení"}
         # Varianta, která je u všech os stejná jako jiná, se nenabízí zvlášť
@@ -1389,7 +1428,7 @@ class ResultsPage(QWizardPage):
         self.vgroup.blockSignals(False)
         rows = [(r, r.variant(k), k) for r in st.results for k in keys if r.variant(k) and not r.variant(k).same_as]
         cols = ["Osa", "Varianta", "Filtr", "Zbytek\nvibrací", f"Vyhlazení\nperimetry ({pa:.0f})",
-                f"Vyhlazení\nvýplň ({p.print_accel:.0f})", "Hodnocení"]
+                f"Vyhlazení\nvýplň ({ia:.0f})", "Hodnocení"]
         t = self.vtable
         t.clear()
         t.setColumnCount(len(cols))
@@ -1398,7 +1437,7 @@ class ResultsPage(QWizardPage):
         t.verticalHeader().setVisible(False)
         for i, (r, v, k) in enumerate(rows):
             e = v.pick.best
-            s_per, s_pr = S.smoothing(e.shaper, pa), S.smoothing(e.shaper, p.print_accel)
+            s_per, s_pr = S.smoothing(e.shaper, pa), S.smoothing(e.shaper, ia)
             same = [names[o.key] for o in r.variants if o.same_as == k]
             vals = [r.axis, names[k] + (f" (= {', '.join(same)})" if same else ""), e.shaper.label(),
                     f"{e.max_after_robust:.2f}", f"{s_per:.3f} mm", f"{s_pr:.3f} mm", smoothing_verdict(s_per)]

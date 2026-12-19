@@ -54,6 +54,7 @@ class Project:
     target_smoothing: float = 0.12
     accel_margin: float = 1.1  # rezerva max. akcelerace shaperu nad akcelerací tisku
     perimeter_accel: float = 0.0  # akcelerace vnějších perimetrů (informace v reportu), 0 = neuvedeno
+    infill_accel: float = 0.0  # nejvyšší akcelerace výplně (informace), 0 = neuvedeno
     typical_print_mass_g: list[float] = field(default_factory=lambda: [100.0, 300.0])
     weight_adjust_y: dict = field(default_factory=lambda: {"frequency_delta": -20.0, "mass_limit": 800.0})
     z_column_weight: float = 0.0  # váha odhadu druhé osy čipu u křížových testů (odhad je hrubý, výchozí vypnuto)
@@ -97,6 +98,7 @@ class Project:
             target_smoothing=float(cfg.get("target_smoothing", 0.12)),
             accel_margin=float(cfg.get("accel_margin", 1.1)),
             perimeter_accel=float(cfg.get("perimeter_accel", 0.0)),
+            infill_accel=float(cfg.get("infill_accel", 0.0)),
             typical_print_mass_g=list(cfg.get("typical_print_mass_g", [100.0, 300.0])),
             weight_adjust_y=cfg.get("weight_adjust_y", {"frequency_delta": -20.0, "mass_limit": 800.0}),
             z_column_weight=float(cfg.get("z_column_weight", 0.0)),

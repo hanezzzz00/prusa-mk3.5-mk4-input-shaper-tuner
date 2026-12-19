@@ -52,6 +52,7 @@ def write_project(folder: Path, tests: list[TestDef], printer_label: str, print_
         "criteria": criteria.name if criteria else "",
         "accel_margin": criteria.accel_margin if criteria else 1.1,
         "perimeter_accel": criteria.perimeter_accel if criteria else 0,
+        "infill_accel": getattr(criteria, "infill_accel", 0) if criteria else 0,
         "print_accel": print_accel,
         "target_smoothing": smoothing,
         "typical_print_mass_g": list(criteria.masses) if criteria else [100, 300],

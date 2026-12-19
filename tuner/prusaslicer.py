@@ -72,15 +72,22 @@ class SlicerProfile:
     accels: dict[str, float]
     machine: dict[str, float]
 
+    def _cap(self, v: float) -> float:
+        # Strop při tisku: M201 X/Y z profilu (machine_max_acceleration_x/_y), G-kód ho posílá na začátku a před vrstvami
+        xy = [x for k in ("machine_max_acceleration_x", "machine_max_acceleration_y") if (x := self.machine.get(k))]
+        return min(v, min(xy)) if xy else v
+
     @property
     def max_print_accel(self) -> float:
-        vals = [v for k, v in self.accels.items() if k != "first_layer_acceleration" and v]
-        top = max(vals) if vals else 4000.0
-        # Strop dávají M201 X/Y (machine_max_acceleration_x/_y). machine_max_acceleration_extruding je u profilů
-        # MK3.5 zděděné 1250 (M204 P z MK3); firmware Buddy ho při tisku s M204 S na funkci nepoužije jako strop.
-        xy = [v for k in ("machine_max_acceleration_x", "machine_max_acceleration_y") if (v := self.machine.get(k))]
-        lim = min(xy) if xy else None
-        return min(top, lim) if lim else top
+        """Nejvyšší akcelerace extruze (bez přejezdů a první vrstvy)."""
+        vals = [v for k, v in self.accels.items() if k not in ("first_layer_acceleration", "travel_acceleration") and v]
+        return self._cap(max(vals) if vals else 4000.0)
+
+    @property
+    def visible_accel(self) -> float:
+        """Akcelerace viditelných ploch: vnější perimetry a horní plochy. Podle ní se hlídá vyhlazení rohů."""
+        vals = [v for v in (self.perimeter_accel, self.accels.get("top_solid_infill_acceleration")) if v]
+        return self._cap(max(vals)) if vals else self.max_print_accel
 
     @property
     def perimeter_accel(self) -> float:
@@ -126,5 +133,9 @@ def matches_model(sp: SlicerProfile, model: str) -> bool:
 def criteria_from(sp: SlicerProfile):
     from .criteria import Criteria
 
-    return Criteria("prusaslicer", f"Z PrusaSliceru: {sp.print_name}", sp.max_print_accel, sp.perimeter_accel or 3000,
-                    note=f"Tiskárna „{sp.printer_name}“. Nejvyšší akcelerace v profilu {sp.max_print_accel:.0f} mm/s².")
+    tr_ = sp.accels.get("travel_acceleration")
+    return Criteria("prusaslicer", f"Z PrusaSliceru: {sp.print_name}", sp.visible_accel, sp.perimeter_accel or 3000,
+                    infill_accel=sp.max_print_accel,
+                    note=f"Tiskárna „{sp.printer_name}“. Vyhlazení se hlídá při akceleraci viditelných ploch "
+                         f"{sp.visible_accel:.0f} mm/s² (vnější perimetry, horní plochy). Výplň {sp.max_print_accel:.0f} mm/s²"
+                         + (f" a přejezdy {tr_:.0f} mm/s²" if tr_ else "") + " vyhlazení na povrchu neovlivní.")

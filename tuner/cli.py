@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 
 from .analysis import analyze_axis
@@ -83,6 +84,11 @@ def main(argv=None) -> int:
     sub.add_parser("slicer", help="vypsat kritéria z profilu vybraného v PrusaSliceru")
 
     args = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):  # ², ≤ a čeština i při výstupu do souboru nebo roury (cp1250)
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
     import os
 
     from .i18n import set_lang
@@ -97,7 +103,8 @@ def main(argv=None) -> int:
             return 1
         c = prusaslicer.criteria_from(sp)
         print(f"tisk: {sp.print_name}\ntiskárna: {sp.printer_name}\nakcelerace: {sp.accels}\nstroj: {sp.machine}")
-        print(f"kritéria: tisk {c.print_accel:.0f} mm/s², vnější perimetry {c.perimeter_accel:.0f} mm/s²")
+        print(f"kritéria: viditelné plochy {c.print_accel:.0f} mm/s², vnější perimetry {c.perimeter_accel:.0f} mm/s², "
+              f"výplň {c.infill_accel:.0f} mm/s² (přejezdy se nepočítají)")
         return 0
 
     if args.cmd == "analyze":

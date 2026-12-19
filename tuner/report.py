@@ -194,8 +194,12 @@ def position_table_md(res: AxisResult, project: Project) -> list[str]:
     for label, cells, lo, hi, sp in rows:
         rng = "–" if lo is None else f"{lo:.1f}–{hi:.1f} Hz (±{sp/2:.1f} %)"
         L.append(f"| {tr(label)} | " + " | ".join(tr(c) for c in cells) + f" | {rng} |")
-    L += ["", pick("V závorce je zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu.",
-                   "Gain in brackets. The shaper evaluation takes the worst position at each frequency."), ""]
+    L += ["", pick("V závorce je zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu. Špičky, které se "
+                   "objeví jen v některých polohách, jsou skutečné vibrace (např. prohnutí desky podložky na okraji nebo "
+                   "vyložení hlavy) a hodnocení je zahrnuje.",
+                   "Gain in brackets. The shaper evaluation takes the worst position at each frequency. Peaks that appear "
+                   "only at some positions are real vibrations (e.g. bed plate flex at the edge or head overhang) and are "
+                   "included in the evaluation."), ""]
     return L
 
 
@@ -330,10 +334,16 @@ def write_outputs(project: Project, results: list[AxisResult], out: Path) -> Pat
           f"Firmware: {tr(fw.label())}." + ("" if fw.known else pick(" Verze nebyla zaznamenaná, počítá se s horším případem.",
                                                                     " The version was not recorded, the worse case is assumed.")), "",
           *([pick("Senzor: ", "Sensor: ") + f"{project.sensor_note}.", ""] if project.sensor_note else []),
-          crit + pick(f"Shaper musí unést akceleraci {thousands(project.print_accel)} mm/s² (rezerva {margin:d} %) při vyhlazení "
-                      f"nejvýš {project.target_smoothing:g} mm.",
-                      f"The shaper must allow an acceleration of {thousands(project.print_accel)} mm/s² ({margin:d} % margin) with "
-                      f"smoothing of at most {project.target_smoothing:g} mm."), ""]
+          crit + pick(f"Vyhlazení rohů se hlídá při akceleraci viditelných ploch (vnější perimetry) {thousands(project.print_accel)} "
+                      f"mm/s² (rezerva {margin:d} %): nejvýš {project.target_smoothing:g} mm. Zbytkové vibrace na akceleraci "
+                      "nezávisí a hodnotí se pro celý tisk.",
+                      f"Corner smoothing is checked at the acceleration of visible surfaces (external perimeters) "
+                      f"{thousands(project.print_accel)} mm/s² ({margin:d} % margin): at most {project.target_smoothing:g} mm. "
+                      "Residual vibration does not depend on acceleration and is evaluated for the whole print."), ""]
+    if project.infill_accel and project.infill_accel > project.print_accel + 0.5:
+        sm = "; ".join(f"{r.axis} {S.smoothing(r.recommended.best.shaper, project.infill_accel):.3f} mm" for r in results)
+        md += [pick(f"Výplň ({thousands(project.infill_accel)} mm/s², není vidět): vyhlazení ",
+                    f"Infill ({thousands(project.infill_accel)} mm/s², not visible): smoothing ") + sm + ".", ""]
     if project.perimeter_accel:
         sm = "; ".join(f"{r.axis} {S.smoothing(r.recommended.best.shaper, project.perimeter_accel):.3f} mm" for r in results)
         md += [pick(f"Vyhlazení doporučeného nastavení při akceleraci vnějších perimetrů {thousands(project.perimeter_accel)} mm/s²: ",

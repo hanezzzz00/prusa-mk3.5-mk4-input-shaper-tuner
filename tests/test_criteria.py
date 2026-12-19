@@ -4,7 +4,7 @@ from tuner.prusaslicer import criteria_from, load_selected
 
 def test_default_is_mk35_speed():
     c = C.get(None)
-    assert c.key == "mk35_speed" and c.print_accel == 4000 and c.accel_margin == 1.05
+    assert c.key == "mk35_speed" and c.print_accel == 3000 and c.infill_accel == 4000 and c.accel_margin == 1.05
 
 
 def test_prusaslicer_user_preset_inherits_vendor(tmp_path):
@@ -21,4 +21,4 @@ def test_prusaslicer_user_preset_inherits_vendor(tmp_path):
     sp = load_selected(tmp_path)
     assert sp.max_print_accel == 4000 and sp.perimeter_accel == 3000
     c = criteria_from(sp)
-    assert c.print_accel == 4000 and "Moje" in c.name
+    assert c.print_accel == 3000 and c.infill_accel == 4000 and "Moje" in c.name

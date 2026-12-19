@@ -6,6 +6,7 @@ posledního přijatého řádku, ne od začátku příkazu.
 """
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -155,7 +156,8 @@ class SimulatedTransport:
                 self.shaper[m.group(1)] = (names[int(m.group(2))], float(m.group(3)))
             self._emit(["ok"])
         elif up.startswith("M503"):
-            self._emit(["echo:; Max Acceleration (units/s2):", "echo:  M201 X4000.00 Y4000.00 Z200.00 E2500.00",
+            m201 = os.environ.get("TUNER_SIM_M201", "4000")  # simulace: strop M201 X/Y hlášený tiskárnou
+            self._emit(["echo:; Max Acceleration (units/s2):", f"echo:  M201 X{m201}.00 Y{m201}.00 Z200.00 E2500.00",
                         "echo:; Acceleration (units/s2): P<print_accel> R<retract_accel> T<travel_accel>",
                         "echo:  M204 P4000.00 R1250.00 T4000.00", "ok"])
         elif up.startswith("M959") or up.startswith("M958"):
@@ -437,11 +439,16 @@ class Printer:
         return parse_m593(self.link.command("M593", idle_timeout=5))
 
     def read_machine_accel(self) -> float | None:
-        """Strop akcelerace stroje M201 (menší z X a Y)."""
+        """Strop akcelerace stroje M201 (menší z X a Y). Výpis M503 zůstane v self.m503 (ukládá se k měření).
+
+        Pozor: M201 je aktuální stav tiskárny. G-kód z PrusaSliceru ho nastavuje (start a před každou vrstvou),
+        takže po tisku tu může zůstat hodnota z posledního tisku. Akceleraci profilu proto jen ukazujeme vedle.
+        """
         try:
             lines = self.link.command("M503", idle_timeout=5)
         except PrinterError:
             return None
+        self.m503 = list(lines)
         for ln in lines:
             m = re.search(r"M201 X([\d.]+) Y([\d.]+)", ln)
             if m:

@@ -21,24 +21,26 @@ from dataclasses import dataclass
 class Criteria:
     key: str
     name: str
-    print_accel: float  # nejvyšší akcelerace tisku, kterou musí shaper unést (mm/s²)
+    print_accel: float  # akcelerace viditelných ploch (vnější perimetry, horní plochy), podle ní se hlídá vyhlazení
     perimeter_accel: float  # akcelerace vnějších perimetrů (pro informaci o vyhlazení)
     target_smoothing: float = 0.12  # mm
     accel_margin: float = 1.05
     masses: tuple[float, ...] = (100.0, 300.0)  # typické hmotnosti výtisků pro M74 (g)
     note: str = ""
+    infill_accel: float = 0.0  # nejvyšší akcelerace vnitřní extruze (výplň), jen pro informaci; přejezdy se nepočítají
 
     def to_json(self) -> dict:
         return {"key": self.key, "name": self.name, "print_accel": self.print_accel,
                 "perimeter_accel": self.perimeter_accel, "target_smoothing": self.target_smoothing,
-                "accel_margin": self.accel_margin, "masses": list(self.masses)}
+                "accel_margin": self.accel_margin, "masses": list(self.masses), "infill_accel": self.infill_accel}
 
 
 PRESETS: dict[str, Criteria] = {
-    "mk35_speed": Criteria("mk35_speed", "MK3.5 – profily SPEED (výchozí)", 4000, 3000,
-                           note="0.15/0.20mm SPEED: výplň a přejezdy 4000 mm/s², vnější perimetry 2500–3000 mm/s²."),
-    "mk35_structural": Criteria("mk35_structural", "MK3.5 – profily STRUCTURAL", 4000, 1500,
-                                note="Výplň 4000 mm/s², vnější perimetry 1500 mm/s²."),
+    "mk35_speed": Criteria("mk35_speed", "MK3.5 – profily SPEED (výchozí)", 3000, 3000, infill_accel=4000,
+                           note="0.15/0.20mm SPEED: vnější perimetry 2500–3000 mm/s², výplň 4000 mm/s². Vyhlazení se "
+                                "hlídá při akceleraci viditelných ploch, výplň a přejezdy ho na povrchu neovlivní."),
+    "mk35_structural": Criteria("mk35_structural", "MK3.5 – profily STRUCTURAL", 1500, 1500, infill_accel=4000,
+                                note="Vnější perimetry 1500 mm/s², výplň 4000 mm/s²."),
     "mk35_stealth": Criteria("mk35_stealth", "MK3.5 – tichý režim (stealth)", 2500, 1500,
                              note="Strop stroje v tichém režimu 2500 mm/s²."),
     "klipper": Criteria("klipper", "Obecné (jako Klipper)", 4000, 4000, accel_margin=1.1,
@@ -54,7 +56,7 @@ PRESETS_MK4: dict[str, Criteria] = {
     "mk4_speed": Criteria("mk4_speed", "MK4/MK4S – profily SPEED (výchozí)", 4000, 4000,
                           note="0.15/0.20mm SPEED: výplň a přejezdy 4000 mm/s², vnější perimetry 2500–4000 mm/s². "
                                "U těžkých výtisků slicer snižuje strop až na 2500 mm/s²."),
-    "mk4_structural": Criteria("mk4_structural", "MK4/MK4S – profily STRUCTURAL", 4000, 1500,
+    "mk4_structural": Criteria("mk4_structural", "MK4/MK4S – profily STRUCTURAL", 1500, 1500, infill_accel=4000,
                                note="Výplň 4000 mm/s², vnější perimetry 1500 mm/s²."),
     "mk4_stealth": Criteria("mk4_stealth", "MK4/MK4S – tichý režim (stealth)", 2500, 1500,
                             note="Strop stroje v tichém režimu 2500 mm/s²."),

@@ -119,7 +119,7 @@ EN: dict[str, str] = {
     "Zvol testy, polohy a kritéria, podle kterých se bude vybírat shaper.":
         "Choose the tests, positions and the criteria used to select the shaper.",
     "Testy": "Tests", "Polohy hlavy a podložky": "Head and bed positions", "Kritéria vyhodnocení": "Evaluation criteria",
-    "Profil:": "Profile:", "Shaper musí unést akceleraci:": "Shaper must handle acceleration:",
+    "Profil:": "Profile:", "Akcelerace vnějších perimetrů:": "External perimeter acceleration:",
     "Max. vyhlazení rohů:": "Max. corner smoothing:", "Rozsah a ukládání": "Range and saving", "Frekvence:": "Frequency:",
     "od": "from", "do": "to", "krok": "step", "Vybrat…": "Browse…", "Ukládat do:": "Save to:",
     "Složka pro výsledky": "Results folder",
@@ -156,6 +156,14 @@ EN: dict[str, str] = {
     "0.15/0.20mm SPEED: výplň a přejezdy 4000 mm/s², vnější perimetry 2500–3000 mm/s².":
         "0.15/0.20mm SPEED: infill and travel 4000 mm/s², external perimeters 2500–3000 mm/s².",
     "Výplň 4000 mm/s², vnější perimetry 1500 mm/s².": "Infill 4000 mm/s², external perimeters 1500 mm/s².",
+    "0.15/0.20mm SPEED: vnější perimetry 2500–3000 mm/s², výplň 4000 mm/s². Vyhlazení se hlídá při akceleraci viditelných "
+    "ploch, výplň a přejezdy ho na povrchu neovlivní.":
+        "0.15/0.20mm SPEED: external perimeters 2500–3000 mm/s², infill 4000 mm/s². Smoothing is checked at the "
+        "acceleration of visible surfaces; infill and travel do not affect it on the surface.",
+    "Vnější perimetry 1500 mm/s², výplň 4000 mm/s².": "External perimeters 1500 mm/s², infill 4000 mm/s².",
+    "“. Vyhlazení se hlídá při akceleraci viditelných ploch ": "”. Smoothing is checked at the acceleration of visible surfaces ",
+    " mm/s² (vnější perimetry, horní plochy). Výplň ": " mm/s² (external perimeters, top surfaces). Infill ",
+    " a přejezdy ": " and travel ", " vyhlazení na povrchu neovlivní.": " do not affect smoothing on the surface.",
     "Strop stroje v tichém režimu 2500 mm/s².": "Machine limit in stealth mode 2500 mm/s².",
     "Bez vazby na profil: akcelerace tisku 4000 mm/s² s rezervou 10 %.":
         "Not tied to a profile: print acceleration 4000 mm/s² with 10 % margin.",
@@ -254,7 +262,7 @@ EN: dict[str, str] = {
     "hlavy (extruderu)": "head (extruder)", "podložky": "bed",
     # --- výsledky ---
     "Výsledky a doporučené nastavení": "Results and recommended settings",
-    "Shaper musí unést:": "Shaper must handle:", "Max. vyhlazení:": "Max. smoothing:", "Přepočítat": "Recalculate",
+    "Max. vyhlazení:": "Max. smoothing:", "Přepočítat": "Recalculate",
     "Počítám… (asi 10–30 s)": "Calculating… (about 10–30 s)", "Analýza selhala:": "Analysis failed:",
     "Priorita:": "Priority:", "Ostřejší rohy": "Sharper corners", "Vyvážené (doporučeno)": "Balanced (recommended)",
     "Víc potlačení vibrací": "More vibration suppression", "Vyvážené": "Balanced", "Víc potlačení": "More suppression",
@@ -283,6 +291,22 @@ EN: dict[str, str] = {
     "bez výrazné špičky": "no significant peak", " – křížový, orientačně": " – cross, indicative only",
     "typ ": "type ", "druhá osa čipu (odhad)": "second chip axis (estimate)", "hlava": "head", "podložka": "bed",
     "střed": "centre", "vlevo": "left", "vpravo": "right", "vpředu": "front", "vzadu": "back",
+    "Tiskárna hlásí nižší strop akcelerace než profil": "The printer reports a lower acceleration limit than the profile",
+    "Podle stropu tiskárny: ": "Use the printer limit: ", " mm/s² (rychleji nepojede)": " mm/s² (it will not go faster)",
+    "Podle profilu: ": "Use the profile: ", " mm/s² (když tisk strop zvedne; ověř v Terminálu: M201)":
+        " mm/s² (if the print raises the limit; check in Terminal: M201)",
+    "nižší než profil ": "lower than the profile ", " (strop tiskárny M201 ": " (printer limit M201 ", ", profil ": ", profile ",
+    "Firmware nikdy nejede rychleji, než dovolí M201. Hodnotu nastavuje G-kód tisku (profil ji může posílat "
+    "před každou vrstvou), tichý režim nebo výchozí nastavení firmwaru. Zjistíš ji v Terminálu příkazem M201: "
+    "pošli ho po zapnutí tiskárny a po dokončení tisku. Ručně ji zvedne M201 X4000 Y4000 (bez M500 platí do vypnutí).":
+        "The firmware never moves faster than M201 allows. The value is set by the print G-code (the profile may send it "
+        "before each layer), by stealth mode or by the firmware default. Check it in the Terminal with M201: send it after "
+        "switching the printer on and after a print. M201 X4000 Y4000 raises it manually (without M500 it lasts until power-off).",
+    "Tiskárna teď hlásí strop M201 ": "The printer currently reports an M201 limit of ",
+    " mm/s², nižší než profil.": " mm/s², lower than the profile.",
+    "Hodnotu nastavuje G-kód tisku, proto se počítá s profilem. Pokud tiskneš s nižším stropem, zadej akceleraci ručně.":
+        "This value is set by the print G-code, so the profile value is used. If you print with a lower limit, enter the "
+        "acceleration manually.",
     "Měření ": "Measurement ", " (simulace)": " (simulation)", "špička ": "peak ", " % rozsahu ±": " % of range ±", " polohách, nejvíc ": " positions, "
     "max ", "Osa ": "Axis ", " Hz při ": " Hz at ", ": nejvyšší zesílení ": ": highest gain ",
     # --- použít ---

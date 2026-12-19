@@ -62,6 +62,14 @@ def run_selftest(w):
                 b.setChecked(True)
         if os.environ.get("TUNER_SELFTEST_NOTE"):
             page.note.setCurrentText(os.environ["TUNER_SELFTEST_NOTE"])
+        cap = os.environ.get("TUNER_SELFTEST_CAP")  # "printer" / "profile": volba při nižším stropu M201
+        if cap:
+            if not page.capbox.isVisible():
+                print("SELFTEST FAIL: volba stropu M201 se neukázala")
+                QApplication.exit(4)
+                return
+            (page.cap_profile if cap == "profile" else page.cap_printer).setChecked(True)
+        print(f"NASTAVENI: profil {page.crit.currentText()} | akcelerace {page.acc.value():.0f}")
         shot("03_nastaveni")
         nxt()
         measure_next()
@@ -118,6 +126,16 @@ def run_selftest(w):
         mlog = w.page(3).log.toPlainText()
         print("RECONNECTS:", mlog.count("znovu připojeno") + mlog.count("reconnected"), "| CLIP RERUNS:",
               mlog.count("slabším buzením") + mlog.count("weaker excitation"))
+        print(f"ACCEL: {st.print_accel:.0f} | M201: {st.machine_accel} | KRITERIA: {st.criteria.name if st.criteria else '-'}")
+        exp = os.environ.get("TUNER_SELFTEST_EXPECT_ACCEL")
+        if exp and abs(st.print_accel - float(exp)) > 0.5:
+            print(f"SELFTEST FAIL: akcelerace {st.print_accel:.0f}, čekáno {exp}")
+            QApplication.exit(4)
+            return
+        if st.m503 and not (st.session_dir / "tiskarna_M503.txt").exists():
+            print("SELFTEST FAIL: chybí tiskarna_M503.txt")
+            QApplication.exit(4)
+            return
         print("SELFTEST OK", st.project_json)
         QApplication.exit(0)
 
