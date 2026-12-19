@@ -62,6 +62,7 @@ python -m pytest tests                                     # 25 testů
 | `sim_data/` | data pro simulaci (měření 7. 12. 2026) |
 
 ## Stav ověření
+- Verze 0.3.2: oprava občasného pádu po měření nebo při zavření (uvolnění běžícího vlákna Qt). project.json se ukládá průběžně po každém měření.
 - Verze 0.3.1: volitelná „Poznámka k senzoru“ v Nastavení (uloží se do měření a reportu), např. pro porovnání senzoru na podložce vepředu a vzadu.
 - Verze 0.3 (MK4 experimentálně) a 0.2: simulace standard × kříž včetně simulovaného pádu tiskárny a opakování kvůli ořezu prošla. Měření přes `M958` po bodech zatím na skutečné tiskárně neběželo.
 - Celý průvodce prošel automaticky v simulaci (Linux, i jako sestavený jednosouborový program). Režim „důkladný“ dává stejný výsledek jako analýza z příkazové řádky (X 2HUMP_EI 64,6 Hz, Y EI 49,2 Hz).

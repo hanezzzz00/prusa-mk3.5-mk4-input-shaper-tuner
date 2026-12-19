@@ -183,9 +183,30 @@ def run_async(owner, fn, *args, on_done=None, on_fail=None, on_line=None, **kwar
     jobs = owner.__dict__.setdefault("_jobs", [])
     item = (th, w, br)
     jobs.append(item)
-    th.finished.connect(lambda: QTimer.singleShot(0, lambda: jobs.remove(item) if item in jobs else None))
+    _ALL_THREADS.append(th)
+
+    def cleanup():
+        # finished přichází ještě z běžícího vlákna: QThread se nesmí uvolnit, dokud opravdu neskončí,
+        # jinak Qt aplikaci tvrdě ukončí („QThread: Destroyed while thread is still running“).
+        th.wait(5000)
+        if item in jobs:
+            jobs.remove(item)
+        if th in _ALL_THREADS:
+            _ALL_THREADS.remove(th)
+
+    th.finished.connect(lambda: QTimer.singleShot(50, cleanup))
     th.start()
     return w
+
+
+_ALL_THREADS: list = []
+
+
+def wait_for_threads(timeout_ms: int = 15000):
+    """Při zavření aplikace počká, než doběhnou vlákna (měření se mezitím přeruší zavřením portu)."""
+    for th in list(_ALL_THREADS):
+        th.quit()
+        th.wait(timeout_ms)
 
 
 class LiveCanvas(FigureCanvasQTAgg):
@@ -931,6 +952,12 @@ class MeasurePage(QWizardPage):
                 if st.sensor_note:
                     text = f"; senzor: {st.sensor_note}\n" + text
                 save_raw(st.session_dir, t, text, p)
+                try:  # project.json průběžně, aby se data i poznámka daly vyhodnotit i po předčasném zavření
+                    write_project(st.session_dir, st.tests, st.printer_label, st.print_accel, st.smoothing,
+                                  st.backup, st.positions, firmware=st.firmware, criteria=st.criteria,
+                                  sensor_note=st.sensor_note)
+                except OSError:
+                    pass
                 st.accel_for[t.id] = a
                 g = sw.axis_gain(t.excited_axis)
                 i = int(g.argmax())
@@ -1429,6 +1456,7 @@ class TunerWizard(QWizard):
                 self.st.printer.close()
             except Exception:  # noqa: BLE001
                 pass
+        wait_for_threads()
         super().done(result)
 
 
@@ -1467,6 +1495,7 @@ def main() -> int:
     ip = icon_path()
     if ip.exists():
         app.setWindowIcon(QIcon(str(ip)))
+    app.aboutToQuit.connect(wait_for_threads)
     w = TunerWizard()
     w.show()
     if os.environ.get("TUNER_SELFTEST"):
