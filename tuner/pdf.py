@@ -93,7 +93,7 @@ def _img(path: Path, width: float = 180 * mm) -> Image:
 
 
 def _eval_rows(items: list[tuple[str, ShaperEval]]) -> list[list[str]]:
-    rows = [["", "Filtr", "Zbytek na špičkách", "Max. odezva", "±posun", "Vyhlazení [mm]", "Max. akcel. [mm/s²]"]]
+    rows = [["", "Filtr", "Zbytek na špičkách", "Max. odezva", "±posun", "Vyhlazení [mm]*", "Max. akcel. [mm/s²]"]]
     for name, e in items:
         res = "<br/>".join(f"{cz(f, 1)} Hz: {v*100:.0f} %" for f, v in e.peak_residuals.items())
         rows.append([name, lab(e.shaper), res, cz(e.max_after), cz(e.max_after_robust), cz(e.smoothing, 3), czi(e.max_accel)])
@@ -158,7 +158,8 @@ def _axis_section(r: AxisResult, project: Project, figdir: Path) -> list:
     out.append(_table(_eval_rows(items), EVAL_W, bold_rows=(1,)))
     out.append(_p("Zbytek = kolik procent kmitání na dané frekvenci filtr propustí (nejhorší případ přes tlumení). "
                   "Max. odezva = nejvyšší zbytková odezva po filtru; ±posun = totéž, když se rezonance posunou o −8 až +4 %. "
-                  f"Max. akcelerace = nejvyšší akcelerace, při které vyhlazení rohů nepřekročí {cz(project.target_smoothing)} mm.",
+                  f"Max. akcelerace = nejvyšší akcelerace, při které vyhlazení rohů nepřekročí {cz(project.target_smoothing)} mm. "
+                  f"* Vyhlazení při akceleraci tisku {czi(project.print_accel)} mm/s².",
                   "small"))
     out.append(KeepTogether([_img(plot_shapers(r, figdir, plot_selection(r))),
                              _p("Svislá osa je logaritmická.", "small")]))
@@ -236,7 +237,7 @@ METHOD = [
     "<b>Shapery:</b> pulzy podle firmwaru (shodné s Klipperem), tlumení shaperu 0,1, R = 20. Zbytek se počítá pro nejhorší tlumení systému "
     "(0,075 / 0,1 / 0,15 jako Klipper a naměřené tlumení hlavní špičky). Vyhlazení a max. akcelerace podle Klipperu (SCV 5 mm/s). "
     "Výpočet je ověřený proti příkladům z dokumentace Klipperu.",
-    "<b>Výběr:</b> jen frekvence, které při cílovém vyhlazení dovolí akceleraci tisku +10 %. Z nich ty s nejnižší zbytkovou odezvou "
+    "<b>Výběr:</b> jen frekvence, které při cílovém vyhlazení dovolí akceleraci tisku navýšenou o rezervu. Z nich ty s nejnižší zbytkovou odezvou "
     "při posunu rezonancí −8 až +4 % (tolerance 10 %) a mezi nimi nejmenší vyhlazení. Typy z menu tiskárny mají v toleranci přednost.",
     "<b>Klipper</b> vybírá podle skóre vyhlazení × zbytkové vibrace nad prahem 5 %. Když jsou vibrace všude kolem 0 %, rozhoduje "
     "skoro jen vyhlazení a slabší mód může zůstat netlumený. <b>Průvodce na displeji</b> (M1959) je emulovaný: jen přímý test, 30–80 Hz, "

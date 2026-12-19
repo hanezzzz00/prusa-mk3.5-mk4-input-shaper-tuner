@@ -191,12 +191,13 @@ def find_axis_peaks(resp: AxisResponse, min_height: float = 0.5, rel_prominence:
     """Špičky v součtové odezvě i v jednotlivých kanálech (slabší mód může být v součtu schovaný)."""
     f = resp.freq
     found: list[tuple[float, float, float | None, str]] = []  # (f0, výška v kanálu, ζ, kanál)
-    series = [("součet", resp.combined, 1.0)] + [(c.base_label or c.label, np.interp(f, c.freq, c.value), c.weight)
-                                                 for c in resp.channels]
-    for label, v, w in series:
-        if w <= 0 or v.max() <= min_height:
+    series = [("součet", resp.combined, 1.0, min_height)] + [
+        (c.base_label or c.label, np.interp(f, c.freq, c.value), c.weight,
+         min_height if c.direct else max(min_height, WEAK_CROSS_GAIN)) for c in resp.channels]
+    for label, v, w, mh in series:
+        if w <= 0 or v.max() <= mh:
             continue
-        idx, _ = find_peaks(v, prominence=rel_prominence * v.max(), height=min_height)
+        idx, _ = find_peaks(v, prominence=rel_prominence * v.max(), height=mh)
         for i in idx:
             f0, h = _parabolic(f, v, int(i))
             found.append((f0, h, _half_power_damping(f, v, int(i)), label))
@@ -223,7 +224,7 @@ def find_axis_peaks(resp: AxisResponse, min_height: float = 0.5, rel_prominence:
 class ShaperEval:
     shaper: S.Shaper
     vibrations: float  # Klipperova metrika (0–1)
-    smoothing: float  # mm při 5000 mm/s²
+    smoothing: float  # mm při akceleraci tisku (accel v evaluate)
     max_accel: float  # mm/s² pro cílové vyhlazení
     score: float  # Klipperovo skóre
     max_after: float  # nejvyšší zbytková odezva po filtru
@@ -231,6 +232,7 @@ class ShaperEval:
     energy_left: float  # zbylá energie vibrací (0–1)
     peak_residuals: dict[float, float] = field(default_factory=dict)  # f špičky -> zbytek (0–1)
     m74: dict[float, dict] = field(default_factory=dict)  # hmotnost -> metriky po posunu (jen Y)
+    smoothing_5000: float = 0.0  # mm při 5000 mm/s² (Klipperova definice, pro jeho skóre)
 
 
 # Posun rezonancí proti měření (podklad, teplota, opakovatelnost): −8 % až +4 %
@@ -247,7 +249,8 @@ def shifted(freq: np.ndarray, y: np.ndarray, s: float) -> np.ndarray:
 
 
 def evaluate(shaper: S.Shaper, resp: AxisResponse, peaks: list[Peak], target_smoothing: float,
-             dampings=S.TEST_DAMPING_RATIOS, m74_cfg: dict | None = None, masses=(), light: bool = False) -> ShaperEval:
+             dampings=S.TEST_DAMPING_RATIOS, m74_cfg: dict | None = None, masses=(), light: bool = False,
+             accel: float = 5000.0) -> ShaperEval:
     f = resp.freq
     H = S.worst_response(shaper, f, dampings)
     after = resp.combined * H
@@ -255,7 +258,8 @@ def evaluate(shaper: S.Shaper, resp: AxisResponse, peaks: list[Peak], target_smo
     sm = S.smoothing(shaper)
     vib = S.remaining_vibrations(shaper, f, resp.psd, dampings)
     ev = ShaperEval(
-        shaper=shaper, vibrations=vib, smoothing=sm,
+        shaper=shaper, vibrations=vib, smoothing=sm if accel == 5000.0 else S.smoothing(shaper, accel),
+        smoothing_5000=sm,
         max_accel=S.max_accel(shaper, target_smoothing),
         score=_klipper_score(sm, vib),
         max_after=float(after.max()), max_after_robust=rob,
@@ -305,7 +309,8 @@ def fit_type(kind: str, resp: AxisResponse, peaks: list[Peak], print_accel: floa
     """
     fmax = float(resp.freq.max())
     freqs = np.round(np.arange(fmax, S.MIN_FREQ[kind] - 1e-9, -step), 3)
-    evs = [evaluate(S.Shaper(kind, float(fr)), resp, peaks, target_smoothing, dampings, light=True) for fr in freqs]
+    evs = [evaluate(S.Shaper(kind, float(fr)), resp, peaks, target_smoothing, dampings, light=True, accel=print_accel)
+           for fr in freqs]
     best = min(evs, key=lambda e: e.vibrations)
     sel = best
     for e in evs[::-1]:
@@ -316,7 +321,7 @@ def fit_type(kind: str, resp: AxisResponse, peaks: list[Peak], print_accel: floa
     ours = min((e for e in ok if e.max_after_robust <= lim), key=lambda e: e.smoothing)
 
     def full(e: ShaperEval) -> ShaperEval:
-        return evaluate(e.shaper, resp, peaks, target_smoothing, dampings, m74_cfg, masses)
+        return evaluate(e.shaper, resp, peaks, target_smoothing, dampings, m74_cfg, masses, accel=print_accel)
 
     return TypeFit(kind, full(sel), full(ours), evs)
 
@@ -327,7 +332,7 @@ def pick_klipper(fits: list[TypeFit]) -> TypeFit:
     for tf in fits:
         e = tf.klipper
         if best is None or e.score * 1.2 < best.klipper.score or (
-            e.score * 1.05 < best.klipper.score and e.smoothing * 1.1 < best.klipper.smoothing
+            e.score * 1.05 < best.klipper.score and e.smoothing_5000 * 1.1 < best.klipper.smoothing_5000
         ):
             best = tf
     return best
@@ -341,7 +346,12 @@ def pick_ours(fits: list[TypeFit], tolerance: float = 0.1, prefer=S.MENU_TYPES) 
     lim = min(tf.best.max_after_robust for tf in fits) * (1 + tolerance)
     cands = [tf for tf in fits if tf.best.max_after_robust <= lim]
     menu = [tf for tf in cands if tf.type in prefer]
-    return min(menu or cands, key=lambda tf: tf.best.smoothing)
+    pool = menu or cands
+    best = min(pool, key=lambda tf: tf.best.smoothing)
+    # Při téměř stejném vyhlazení (do 5 %) vyhraje jednodušší typ (méně impulzů, menší zpoždění, stabilnější volba).
+    close = [tf for tf in pool if tf.best.smoothing <= best.best.smoothing * 1.05]
+    order = {k: i for i, k in enumerate(S.ALL_TYPES)}
+    return min(close, key=lambda tf: (order.get(tf.type, 99), tf.best.smoothing))
 
 
 # ---------------------------------------------------------------------------
@@ -457,10 +467,11 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
         if axis in cfg:
             kind, fr = cfg[axis]
             compare[name] = evaluate(S.Shaper(kind.upper(), float(fr)), resp, peaks, project.target_smoothing,
-                                     dampings, m74, masses)
+                                     dampings, m74, masses, accel=project.print_accel)
     direct = sorted((t for t in project.tests_for(axis) if t.direct), key=lambda t: t.position_name != "střed")
     wiz = firmware_wizard(direct[0]) if direct else None
-    wiz_ev = evaluate(S.Shaper(*wiz), resp, peaks, project.target_smoothing, dampings, m74, masses) if wiz else None
+    wiz_ev = (evaluate(S.Shaper(*wiz), resp, peaks, project.target_smoothing, dampings, m74, masses,
+                       accel=project.print_accel) if wiz else None)
     zv = direct[0].sweep.zv_tune if direct else None
     return AxisResult(axis, resp, peaks, dampings, fits, kp, rec, menu, compare, wiz, wiz_ev, zv,
                       position_peaks(project, axis), clip_checks(project, axis), variants)

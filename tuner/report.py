@@ -129,6 +129,10 @@ def _ev_row(name: str, e: ShaperEval) -> str:
             f"{e.energy_left*100:.1f} % | {e.vibrations*100:.1f} % | {e.smoothing:.3f} | {e.max_accel:,.0f} |").replace(",", " ")
 
 
+def table_head(accel: float) -> str:
+    return TABLE_HEAD.replace("Vyhlazení [mm]", f"Vyhlazení při {accel:,.0f} mm/s² [mm]".replace(",", " "))
+
+
 TABLE_HEAD = ("| | Filtr | Zbytek na špičkách (Hz: %) | Max. odezva | Max. odezva ±posun | Zbylá energie | "
               "Klipper vibrations | Vyhlazení [mm] | Max. akcelerace [mm/s²] |\n|---|---|---|---|---|---|---|---|---|")
 
@@ -184,8 +188,11 @@ def position_table_md(res: AxisResult, project: Project) -> list[str]:
 def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
     r = res.response
     L = [f"## Osa {res.axis}", ""]
-    tests = ", ".join(f"{t.id} ({t.sensor_location}, směr {t.sensor_direction}{', přímý' if t.direct else ''})"
-                      for t in project.tests_for(res.axis))
+    groups: dict[str, list] = {}
+    for t in project.tests_for(res.axis):
+        groups.setdefault(t.id, []).append(t)
+    tests = ", ".join(f"{ts[0].id} ({ts[0].sensor_location}, směr {ts[0].sensor_direction}{', přímý' if ts[0].direct else ''}"
+                      + (f", {len(ts)} poloh" if len(ts) > 1 else "") + ")" for ts in groups.values())
     L.append(f"Testy: {tests}. Nejvyšší odezva bez filtru: **{r.combined.max():.2f}**.")
     L.append("")
     L.append("### Rezonance")
@@ -211,7 +218,7 @@ def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
         L.append(f"{rec.shaper.type} není v menu tiskárny (tam jsou jen ZVD, MZV, EI). Nastavuje se G-kódem a `M593 W1` ho uloží, "
                  f"jen ho v menu raději nepřepínej. Nejlepší volba z menu: **{m.shaper.label()}** → `{m.shaper.gcode(res.axis)}`.")
     L.append("")
-    L.append(TABLE_HEAD)
+    L.append(table_head(project.print_accel))
     L.append(_ev_row("Doporučeno", rec))
     if res.menu_pick.type != res.recommended.type:
         L.append(_ev_row("Nejlepší z menu tiskárny", res.menu_pick.best))
@@ -221,8 +228,8 @@ def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
     for name, e in res.compare.items():
         L.append(_ev_row(name, e))
     L.append("")
-    L.append("### Nejlepší frekvence pro každý typ (naše metoda)")
-    L.append(TABLE_HEAD)
+    L.append(f"### Nejlepší frekvence pro každý typ (varianta vyvážená, vyhlazení do {project.target_smoothing:g} mm)")
+    L.append(table_head(project.print_accel))
     for tf in sorted(res.fits, key=lambda t: t.best.max_after_robust):
         L.append(_ev_row(tf.type + (" (menu)" if tf.type in S.MENU_TYPES else ""), tf.best))
     L.append("")
@@ -248,11 +255,13 @@ def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
 
 METHOD = """## Metoda (stručně)
 - **Odezva osy** = kvadratický součet všech testů dané osy buzení. U přímého testu (senzor na díle, který motor pohání, ve směru buzení) se odečte pohyb motoru: max(G − 1, 0). U křížových testů se bere G.
-- **Druhá osa čipu (odhad):** MK3.5 posílá ve sloupci Z směs 0,707·(osa1 + osa2). Bez fáze jde určit jen dolní mez |osa2| ≥ √2·Z − |osa1|. Ta se přičítá u křížových testů, u přímých ne (tam je nespolehlivá).
+- **Druhá osa čipu (odhad):** MK3.5 posílá ve sloupci Z směs 0,707·(osa1 + osa2). Bez fáze jde určit jen dolní mez |osa2| ≥ √2·Z − |osa1|. Odhad je hrubý, a proto se ve výchozím stavu nepočítá (z_column_weight = 0).
+- **Křížové testy:** špička z křížového testu se počítá, jen když má zesílení aspoň 1. Slabší je spíš šum a do rozptylu podle polohy se nezapočítá.
+- **Varianty:** ostřejší rohy, vyvážená a víc potlačení se liší mezí vyhlazení při akceleraci tisku (cíl − 0,03 / cíl / cíl + 0,03 mm). Vyhlazení v tabulkách je při akceleraci tisku.
 - **Shapery** podle vzorců firmwaru (stejné jako Klipper), tlumení shaperu 0,1, R = 20.
 - **Zbytek a odezva po filtru:** nejhorší případ přes tlumení systému (Klipper 0,075 / 0,1 / 0,15 + naměřené tlumení hlavní špičky).
 - **Robustnost:** odezva po filtru i při posunu rezonancí o −8 až +4 % (podklad, teplota, opakovatelnost).
-- **Výběr (naše metoda):** jen frekvence, které při cílovém vyhlazení dovolí akceleraci tisku +10 %. Z nich ty s nejnižší robustní zbytkovou odezvou (tolerance 10 %) a mezi nimi nejmenší vyhlazení. Typy z menu tiskárny (ZVD, MZV, EI) mají v toleranci přednost.
+- **Výběr (naše metoda):** jen frekvence, které při cílovém vyhlazení dovolí akceleraci tisku navýšenou o rezervu (viz hlavička). Z nich ty s nejnižší robustní zbytkovou odezvou (tolerance 10 %) a mezi nimi nejmenší vyhlazení. Typy z menu tiskárny (ZVD, MZV, EI) mají v toleranci přednost.
 - **Výběr Klipperu:** Klipperovo skóre (vyhlazení × funkce zbytkových vibrací nad prahem 5 %). Silně upřednostňuje malé vyhlazení, a když jsou zbytkové vibrace všude kolem 0 %, rozhoduje skoro jen vyhlazení.
 - **Průvodce na displeji:** emulace M1959 (spektrum 30–80 Hz jen z přímého testu, ZVD/MZV/EI, bez omezení vyhlazení).
 """

@@ -56,7 +56,7 @@ class Project:
     perimeter_accel: float = 0.0  # akcelerace vnějších perimetrů (informace v reportu), 0 = neuvedeno
     typical_print_mass_g: list[float] = field(default_factory=lambda: [100.0, 300.0])
     weight_adjust_y: dict = field(default_factory=lambda: {"frequency_delta": -20.0, "mass_limit": 800.0})
-    z_column_weight: float = 1.0  # váha odhadu druhé osy čipu u křížových testů
+    z_column_weight: float = 0.0  # váha odhadu druhé osy čipu u křížových testů (odhad je hrubý, výchozí vypnuto)
     z_column_weight_direct: float = 0.0  # totéž u přímých testů (odhad je tam nespolehlivý)
     current: dict = field(default_factory=dict)  # aktuální/srovnávací nastavení
     firmware: str = ""  # verze z M115 (prázdné = neznámá)
@@ -99,7 +99,7 @@ class Project:
             perimeter_accel=float(cfg.get("perimeter_accel", 0.0)),
             typical_print_mass_g=list(cfg.get("typical_print_mass_g", [100.0, 300.0])),
             weight_adjust_y=cfg.get("weight_adjust_y", {"frequency_delta": -20.0, "mass_limit": 800.0}),
-            z_column_weight=float(cfg.get("z_column_weight", 1.0)),
+            z_column_weight=float(cfg.get("z_column_weight", 0.0)),
             z_column_weight_direct=float(cfg.get("z_column_weight_direct", 0.0)),
             current=cfg.get("compare", {}),
             firmware=cfg.get("firmware", ""),
