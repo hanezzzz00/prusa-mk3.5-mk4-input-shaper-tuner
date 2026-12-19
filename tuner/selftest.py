@@ -8,7 +8,18 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox, QWizard
 
 
+def _utf8_stdout() -> None:
+    import sys
+
+    for stream in (sys.stdout, sys.stderr):  # exe na Windows má cp1250, výpis obsahuje ² a ≤
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, ValueError):
+            pass
+
+
 def run_selftest(w):
+    _utf8_stdout()
     out = Path(os.environ.get("TUNER_SELFTEST_OUT", "selftest_out"))
     out.mkdir(parents=True, exist_ok=True)
     QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Yes)
@@ -144,6 +155,7 @@ def run_selftest(w):
 
 def run_langswitch():
     """Přepne jazyk na úvodní stránce tam a zpátky stejně jako uživatel (výběrem v rozbalovacím seznamu)."""
+    _utf8_stdout()
     from PySide6.QtCore import QSettings
 
     from . import app, i18n

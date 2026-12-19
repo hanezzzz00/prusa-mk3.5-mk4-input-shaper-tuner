@@ -755,7 +755,9 @@ class SettingsPage(QWizardPage):
         cb.setContentsMargins(10, 6, 10, 6)
         cb.setSpacing(4)
         self.capbox.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Minimum)
-        self.capbox.setMinimumHeight(86)
+        self.capbox.setMinimumHeight(96)
+        cb_pad = 'QRadioButton { padding: 2px 0px; }'
+        self.capbox.setStyleSheet(cb_pad)
         self.capbox.setVisible(False)
         self._low = False
         form.addRow("", self.capbox)
