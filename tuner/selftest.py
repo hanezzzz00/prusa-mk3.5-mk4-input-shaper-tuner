@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QWizard
 
 
 def run_selftest(w):
@@ -122,3 +122,59 @@ def run_selftest(w):
         QApplication.exit(0)
 
     QTimer.singleShot(300, s_intro)
+
+
+def run_langswitch():
+    """Přepne jazyk na úvodní stránce tam a zpátky stejně jako uživatel (výběrem v rozbalovacím seznamu)."""
+    from PySide6.QtCore import QSettings
+
+    from . import app, i18n
+
+    settings = QSettings("InputShaperTuner", "tuner")
+    saved = settings.value("lang", None)
+    start = i18n.LANG
+    other = "en" if start == "cs" else "cs"
+    expect = {"cs": "Další  ›", "en": "Next  ›"}
+    steps = [other, start]
+    seen = []
+
+    def check_and_next(prev):
+        try:
+            _check(prev)
+        except Exception as e:  # noqa: BLE001
+            print("LANGSWITCH FAIL:", repr(e))
+            finish(3)
+
+    def _check(prev):
+        w = app.WINDOWS[-1]
+        if w is prev or len(app.WINDOWS) != 1:
+            print("LANGSWITCH FAIL: okno se nevyměnilo")
+            return finish(3)
+        lang = steps[len(seen)]
+        btn = w.button(QWizard.NextButton).text()
+        if i18n.LANG != lang or btn != expect[lang]:
+            print(f"LANGSWITCH FAIL: jazyk {i18n.LANG}, tlačítko {btn!r}")
+            return finish(3)
+        w.grab().save(str(out / f"langswitch_{len(seen) + 1}_{lang}.png"))
+        seen.append(lang)
+        if len(seen) == len(steps):
+            print("LANGSWITCH OK", " -> ".join([start, *seen]))
+            return finish(0)
+        QTimer.singleShot(300, lambda: switch(steps[len(seen)]))
+
+    def switch(lang):
+        w = app.WINDOWS[-1]
+        page = w.currentPage()
+        page.lang.setCurrentIndex(page.lang.findData(lang))
+        QTimer.singleShot(500, lambda: check_and_next(w))
+
+    def finish(code):
+        if saved is None:
+            settings.remove("lang")
+        else:
+            settings.setValue("lang", saved)
+        QApplication.exit(code)
+
+    out = Path(os.environ.get("TUNER_SELFTEST_OUT", "selftest_out"))
+    out.mkdir(parents=True, exist_ok=True)
+    QTimer.singleShot(500, lambda: switch(other))

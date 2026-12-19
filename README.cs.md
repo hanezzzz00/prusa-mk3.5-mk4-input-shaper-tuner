@@ -70,6 +70,7 @@ python -m pytest tests                                     # 31 testů
 ## Stav ověření
 - Verze 0.4: správný strop akcelerace z profilů PrusaSliceru (M201 X/Y místo zděděné hodnoty 1250 „extruding“), křížové testy bez falešných špiček, vyhlazení při akceleraci tisku, volba priority, CZ/EN, terminál, bezpečná výška Z u testů podložky. Ověřeno na skutečném měření MK3.5 v 5 polohách: X 2HUMP_EI 63 Hz, Y EI 53 Hz (vyvážené) / 2HUMP_EI 58 Hz (víc potlačení).
 - Verze 0.4.1: PDF report, souhrn i grafy ve zvoleném jazyce (česky nebo anglicky), tabulka priorit se vejde do okna.
+- Verze 0.4.2: přepnutí jazyka už aplikaci neshodí (okno se přestaví na místě místo nového spuštění exe).
 - Verze 0.3.2: oprava občasného pádu po měření nebo při zavření (uvolnění běžícího vlákna Qt). project.json se ukládá průběžně po každém měření.
 - Verze 0.3.1: volitelná „Poznámka k senzoru“ v Nastavení (uloží se do měření a reportu), např. pro porovnání senzoru na podložce vepředu a vzadu.
 - Verze 0.3 (MK4 experimentálně) a 0.2: simulace standard × kříž včetně simulovaného pádu tiskárny a opakování kvůli ořezu prošla. 

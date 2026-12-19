@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 LANG = "cs"
+_INSTALLED = False
 
 
 def set_lang(lang: str) -> None:
@@ -350,9 +351,12 @@ def tr(s):
 
 
 def install() -> None:
-    """Napojí tr() na widgety Qt (konstruktory i settery s textem). Volat jednou, před vytvořením oken."""
-    if LANG == "cs":
+    """Napojí tr() na widgety Qt (konstruktory i settery s textem). V češtině tr() nic nemění, takže napojení
+    může zůstat i po přepnutí jazyka za běhu. Opakované volání nic nedělá."""
+    global _INSTALLED
+    if _INSTALLED:
         return
+    _INSTALLED = True
     from PySide6 import QtWidgets as W
 
     def wrap_setter(cls, name, idx=0):

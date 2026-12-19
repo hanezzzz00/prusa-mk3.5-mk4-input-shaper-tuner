@@ -550,16 +550,13 @@ class IntroPage(QWizardPage):
         lay.addLayout(row)
 
     def lang_changed(self, *_):
-        from PySide6.QtCore import QProcess, QSettings
+        from PySide6.QtCore import QSettings
 
         lang = self.lang.currentData()
         QSettings("InputShaperTuner", "tuner").setValue("lang", lang)
-        # Překlad se napojí na widgety při startu, proto se aplikace spustí znovu (na úvodní stránce se nic neztratí)
-        args = sys.argv[1:] if getattr(sys, "frozen", False) else sys.argv
-        if os.environ.get("TUNER_SELFTEST"):
-            return
-        QProcess.startDetached(sys.executable, args)
-        QApplication.quit()
+        # Okno se postaví znovu v novém jazyce, ve stejném procesu. (Nové spuštění exe z běžícího exe
+        # padalo: PyInstaller onefile předal dítěti dočasnou složku, kterou rodič při ukončení smazal.)
+        QTimer.singleShot(0, lambda: switch_language(lang))
 
 
 class ConnectPage(QWizardPage):
@@ -1668,13 +1665,13 @@ class TunerWizard(QWizard):
         self._tt = QTimer(self)
         self._tt.timeout.connect(lambda: self.side.b_term.setEnabled(self.st.printer is not None))
         self._tt.start(700)
+        self.resize(1240, 880)
 
     def open_terminal(self):
         if self.term is None or not self.term.isVisible():
             self.term = TerminalDialog(self.st, self)
         self.term.show()
         self.term.raise_()
-        self.resize(1240, 880)
 
     def done(self, result):
         if self.st.printer:
@@ -1684,6 +1681,27 @@ class TunerWizard(QWizard):
                 pass
         wait_for_threads()
         super().done(result)
+
+
+WINDOWS: list = []  # hlavní okno (po přepnutí jazyka nové)
+
+
+def switch_language(lang: str) -> None:
+    """Přepne jazyk a postaví hlavní okno znovu (na místě starého)."""
+    from . import i18n
+
+    i18n.set_lang(lang)
+    i18n.install()
+    old = WINDOWS[-1] if WINDOWS else None
+    w = TunerWizard()
+    if old is not None:
+        w.setGeometry(old.geometry())
+    w.show()
+    WINDOWS.append(w)
+    if old is not None:
+        WINDOWS.remove(old)
+        old.done(0)
+        old.deleteLater()
 
 
 def light_palette():
@@ -1733,7 +1751,12 @@ def main() -> int:
     app.aboutToQuit.connect(wait_for_threads)
     w = TunerWizard()
     w.show()
-    if os.environ.get("TUNER_SELFTEST"):
+    WINDOWS.append(w)
+    if os.environ.get("TUNER_SELFTEST_LANGSWITCH"):
+        from .selftest import run_langswitch
+
+        run_langswitch()
+    elif os.environ.get("TUNER_SELFTEST"):
         from .selftest import run_selftest
 
         run_selftest(w)
