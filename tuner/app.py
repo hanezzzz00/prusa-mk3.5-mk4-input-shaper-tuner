@@ -319,7 +319,7 @@ class State:
         self.smoothing = self.criteria.target_smoothing
         self.mode = "standard"
         self.pos_key = "kriz"
-        self.variant = "vyvazene"  # ostre | vyvazene | potlaceni (volba na stránce výsledků)
+        self.variant = "potlaceni"  # ostre | vyvazene | potlaceni; výchozí co nejvíc potlačit rezonance (volba na stránce výsledků)
         self.sensor_note = ""  # kde je senzor upevněný (volitelná poznámka, uloží se k měření)
         self.f_from, self.f_to, self.f_step = 15.0, 100.0, 1.0
         self.out_base = Path.home() / "Documents" / "InputShaperTuner"
@@ -1272,8 +1272,8 @@ class ResultsPage(QWizardPage):
         vrow.addWidget(QLabel("<b>Priorita:</b>"))
         self.vgroup = QButtonGroup(self)
         self.vbtn = {}
-        for key, label in (("ostre", "Ostřejší rohy"), ("vyvazene", "Vyvážené (doporučeno)"),
-                           ("potlaceni", "Víc potlačení vibrací")):
+        for key, label in (("ostre", "Ostřejší rohy"), ("vyvazene", "Vyvážené"),
+                           ("potlaceni", "Víc potlačení vibrací (výchozí)")):
             rb = QRadioButton(label)
             rb.setProperty("key", key)
             self.vgroup.addButton(rb)

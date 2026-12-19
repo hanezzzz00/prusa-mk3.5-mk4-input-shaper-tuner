@@ -264,7 +264,7 @@ EN: dict[str, str] = {
     "Výsledky a doporučené nastavení": "Results and recommended settings",
     "Max. vyhlazení:": "Max. smoothing:", "Přepočítat": "Recalculate",
     "Počítám… (asi 10–30 s)": "Calculating… (about 10–30 s)", "Analýza selhala:": "Analysis failed:",
-    "Priorita:": "Priority:", "Ostřejší rohy": "Sharper corners", "Vyvážené (doporučeno)": "Balanced (recommended)",
+    "Priorita:": "Priority:", "Ostřejší rohy": "Sharper corners", "Vyvážené (doporučeno)": "Balanced (recommended)", "Víc potlačení vibrací (výchozí)": "More vibration suppression (default)",
     "Víc potlačení vibrací": "More vibration suppression", "Vyvážené": "Balanced", "Víc potlačení": "More suppression",
     "Vychází stejně jako jiná varianta.": "Same result as another option.",
     "Osa": "Axis", "Varianta": "Option", "Filtr": "Filter", "Zbytek vibrací": "Residual vibration",
