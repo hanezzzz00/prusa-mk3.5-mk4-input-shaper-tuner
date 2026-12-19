@@ -16,6 +16,22 @@ def set_lang(lang: str) -> None:
     LANG = "en" if lang == "en" else "cs"
 
 
+def pick(cs: str, en: str) -> str:
+    """Text podle jazyka (pro reporty, kde se věty skládají s čísly)."""
+    return en if LANG == "en" else cs
+
+
+def num(x: float, d: int = 2) -> str:
+    """Desetinné číslo: v češtině s čárkou."""
+    s = f"{x:.{d}f}"
+    return s if LANG == "en" else s.replace(".", ",")
+
+
+def thousands(x: float) -> str:
+    s = f"{x:,.0f}"
+    return s if LANG == "en" else s.replace(",", " ")
+
+
 EN: dict[str, str] = {
     # --- kroky a obecné ---
     "Úvod": "Start", "Připojení": "Connect", "Nastavení": "Settings", "Měření": "Measure", "Výsledky": "Results",
@@ -244,6 +260,8 @@ EN: dict[str, str] = {
     "Vychází stejně jako jiná varianta.": "Same result as another option.",
     "Osa": "Axis", "Varianta": "Option", "Filtr": "Filter", "Zbytek vibrací": "Residual vibration",
     "Vyhlazení perimetry (": "Smoothing perimeters (", "Vyhlazení výplň (": "Smoothing infill (",
+    "Zbytek\nvibrací": "Residual\nvibration", "Vyhlazení\nperimetry (": "Smoothing\nperimeters (",
+    "Vyhlazení\nvýplň (": "Smoothing\ninfill (", " (v ": " (at ", "g) na ": "g) at ", "polohách, nejvíc ": "positions, worst ",
     "Hodnocení vyhlazení": "Smoothing rating", "téměř nepostřehnutelné": "practically invisible",
     "běžné (výchozí mez Klipperu)": "normal (Klipper's default limit)", "mírně zaoblené rohy": "slightly rounded corners",
     "výrazné, rohy viditelně zaoblené": "strong, visibly rounded corners",
@@ -264,7 +282,7 @@ EN: dict[str, str] = {
     "bez výrazné špičky": "no significant peak", " – křížový, orientačně": " – cross, indicative only",
     "typ ": "type ", "druhá osa čipu (odhad)": "second chip axis (estimate)", "hlava": "head", "podložka": "bed",
     "střed": "centre", "vlevo": "left", "vpravo": "right", "vpředu": "front", "vzadu": "back",
-    "Měření ": "Measurement ", "špička ": "peak ", " % rozsahu ±": " % of range ±", " polohách, nejvíc ": " positions, "
+    "Měření ": "Measurement ", " (simulace)": " (simulation)", "špička ": "peak ", " % rozsahu ±": " % of range ±", " polohách, nejvíc ": " positions, "
     "max ", "Osa ": "Axis ", " Hz při ": " Hz at ", ": nejvyšší zesílení ": ": highest gain ",
     # --- použít ---
     "Použít nastavení": "Apply settings",

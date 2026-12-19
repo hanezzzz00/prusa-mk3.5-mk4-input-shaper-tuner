@@ -14,6 +14,7 @@ import numpy as np  # noqa: E402
 from . import shapers as S  # noqa: E402
 from .analysis import AxisResult, ShaperEval  # noqa: E402
 from .project import Project  # noqa: E402
+from .i18n import pick, thousands, tr  # noqa: E402
 
 # Referenční paleta (dataviz skill, světlý režim), sloty v pevném pořadí
 SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"]
@@ -24,8 +25,8 @@ GRID = "#e6e6e6"
 
 
 def _style(ax, title: str, ylabel: str):
-    ax.set_title(title, loc="left", fontsize=11, color=TEXT, pad=10)
-    ax.set_xlabel("frekvence [Hz]", color=TEXT2)
+    ax.set_title(tr(title), loc="left", fontsize=11, color=TEXT, pad=10)
+    ax.set_xlabel(pick("frekvence [Hz]", "frequency [Hz]"), color=TEXT2)
     ax.set_ylabel(ylabel, color=TEXT2)
     ax.grid(True, color=GRID, linewidth=0.8)
     ax.set_axisbelow(True)
@@ -45,14 +46,15 @@ def plot_tests(res: AxisResult, out: Path) -> Path:
         col = color_of.setdefault(c.test_id, SERIES[len(color_of) % len(SERIES)])
         ax.plot(c.freq, c.value, color=col, linewidth=1.2 if c.estimated else 2.0,
                 linestyle=(0, (4, 3)) if c.estimated else "-",
-                label=c.label + ("" if c.estimated else ""))
+                label=tr(c.label))
     ax.set_ylim(0, ax.get_ylim()[1] * 1.12)
     top = ax.get_ylim()[1]
     for k, p in enumerate(res.peaks):
         ax.axvline(p.freq, color=NEUTRAL, linewidth=0.8, linestyle=":")
         ax.annotate(f"{p.freq:.1f} Hz", (p.freq, top), xytext=(3, -11 - 11 * (k % 3)), textcoords="offset points",
                     fontsize=8, color=TEXT2)
-    _style(ax, f"Osa {res.axis}: rezonanční zesílení v jednotlivých testech", "zesílení nad pohyb motoru [–]")
+    _style(ax, pick(f"Osa {res.axis}: rezonanční zesílení v jednotlivých testech", f"Axis {res.axis}: resonance gain in each test"),
+           pick("zesílení nad pohyb motoru [–]", "gain above motor motion [–]"))
     ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)
     _zero_note(fig, res)
     fig.tight_layout()
@@ -64,8 +66,9 @@ def plot_tests(res: AxisResult, out: Path) -> Path:
 
 def _zero_note(fig, res: AxisResult) -> None:
     if any(not c.estimated and c.direct for c in res.response.channels):
-        fig.text(0.99, 0.005, "Přímý test: od zesílení je odečten pohyb motoru (G − 1). Hodnota 0 = díl nekmitá víc, "
-                 "než ho motor táhne, nejde o chybějící data.", ha="right", va="bottom", fontsize=7, color=TEXT2)
+        fig.text(0.99, 0.005, pick("Přímý test: od zesílení je odečten pohyb motoru (G − 1). Hodnota 0 = díl nekmitá víc, "
+                 "než ho motor táhne, nejde o chybějící data.", "Direct test: motor motion is subtracted from the gain (G − 1). "
+                 "A value of 0 means the part does not vibrate more than the motor moves it, not missing data."), ha="right", va="bottom", fontsize=7, color=TEXT2)
 
 
 def plot_tests_positions(res: AxisResult, out: Path) -> Path:
@@ -79,24 +82,24 @@ def plot_tests_positions(res: AxisResult, out: Path) -> Path:
         main = [c for c in chans if c.test_id == tid and not c.estimated]
         vals = np.array([np.interp(f, c.freq, c.value) for c in main])
         ax.fill_between(f, vals.min(axis=0), vals.max(axis=0), color=col, alpha=0.22, linewidth=0,
-                        label=f"rozsah přes {len(main)} poloh")
+                        label=pick(f"rozsah přes {len(main)} poloh", f"range over {len(main)} positions"))
         center = next((c for c in main if c.position == "střed"), main[0])
-        ax.plot(center.freq, center.value, color=col, linewidth=2.0, label=f"{center.base_label} – {center.position}")
+        ax.plot(center.freq, center.value, color=col, linewidth=2.0, label=tr(f"{center.base_label} – {center.position}"))
         est = next((c for c in chans if c.test_id == tid and c.estimated and c.position == center.position), None)
         if est is not None and est.value.max() > 0.2:
-            ax.plot(est.freq, est.value, color=col, linewidth=1.2, linestyle=(0, (4, 3)), label="druhá osa čipu (odhad)")
+            ax.plot(est.freq, est.value, color=col, linewidth=1.2, linestyle=(0, (4, 3)), label=pick("druhá osa čipu (odhad)", "second chip axis (estimate)"))
         pk = [p for p in res.position_peaks if p.test_id == tid and not p.weak]
         if pk:
             fs = [p.freq for p in pk]
-            ax.annotate(f"hlavní špička {min(fs):.1f}–{max(fs):.1f} Hz", (0.99, 0.92), xycoords="axes fraction",
+            ax.annotate(pick("hlavní špička", "main peak") + f" {min(fs):.1f}–{max(fs):.1f} Hz", (0.99, 0.92), xycoords="axes fraction",
                         ha="right", fontsize=8, color=TEXT2)
-        _style(ax, center.base_label, "zesílení [–]")
+        _style(ax, center.base_label, pick("zesílení [–]", "gain [–]"))
         ax.set_xlabel("")
         ax.set_ylim(bottom=0)
         ax.legend(frameon=False, fontsize=7.5, loc="upper left")
-    axes[-1, 0].set_xlabel("frekvence [Hz]", color=TEXT2)
+    axes[-1, 0].set_xlabel(pick("frekvence [Hz]", "frequency [Hz]"), color=TEXT2)
     _zero_note(fig, res)
-    fig.suptitle(f"Osa {res.axis}: rezonanční zesílení podle testu a polohy", x=0.01, ha="left", fontsize=11, color=TEXT)
+    fig.suptitle(pick(f"Osa {res.axis}: rezonanční zesílení podle testu a polohy", f"Axis {res.axis}: resonance gain by test and position"), x=0.01, ha="left", fontsize=11, color=TEXT)
     fig.tight_layout()
     path = out / f"osa_{res.axis}_testy.png"
     fig.savefig(path)
@@ -108,11 +111,12 @@ def plot_shapers(res: AxisResult, out: Path, extra: dict[str, ShaperEval]) -> Pa
     f = res.response.freq
     fig, ax = plt.subplots(figsize=(10, 5.4), dpi=150)
     floor = 0.011  # logaritmická osa: nuly (pod pohybem motoru) kreslit u spodního okraje
-    ax.plot(f, np.maximum(res.response.combined, floor), color=NEUTRAL, linewidth=2.0, label="bez filtru (součet testů" + (", nejhorší poloha)" if res.response.multi_position else ")"))
+    ax.plot(f, np.maximum(res.response.combined, floor), color=NEUTRAL, linewidth=2.0, label=pick("bez filtru (součet testů", "no filter (sum of tests") + (pick(", nejhorší poloha)", ", worst position)") if res.response.multi_position else ")"))
     for i, (name, ev) in enumerate(extra.items()):
         y = res.response.combined * S.worst_response(ev.shaper, f, res.dampings)
-        ax.plot(f, np.maximum(y, floor), color=SERIES[i], linewidth=2.0, label=f"{name}: {ev.shaper.label()} (max {ev.max_after:.2f})")
-    _style(ax, f"Osa {res.axis}: odezva po filtru (nejhorší případ přes tlumení)", "zbytková odezva [–]")
+        ax.plot(f, np.maximum(y, floor), color=SERIES[i], linewidth=2.0, label=f"{tr(name)}: {ev.shaper.label()} (max {ev.max_after:.2f})")
+    _style(ax, pick(f"Osa {res.axis}: odezva po filtru (nejhorší případ přes tlumení)", f"Axis {res.axis}: response after filter (worst case over damping)"),
+           pick("zbytková odezva [–]", "residual response [–]"))
     ax.set_yscale("log")
     ax.set_ylim(0.01, max(10, res.response.combined.max() * 1.3))
     ax.legend(frameon=False, fontsize=8, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=2)
@@ -125,31 +129,37 @@ def plot_shapers(res: AxisResult, out: Path, extra: dict[str, ShaperEval]) -> Pa
 
 def _ev_row(name: str, e: ShaperEval) -> str:
     res = " · ".join(f"{f:.1f}: {v*100:.0f} %" for f, v in e.peak_residuals.items())
-    return (f"| {name} | **{e.shaper.label()}** | {res} | {e.max_after:.2f} | {e.max_after_robust:.2f} | "
-            f"{e.energy_left*100:.1f} % | {e.vibrations*100:.1f} % | {e.smoothing:.3f} | {e.max_accel:,.0f} |").replace(",", " ")
+    return (f"| {tr(name)} | **{e.shaper.label()}** | {res} | {e.max_after:.2f} | {e.max_after_robust:.2f} | "
+            f"{e.energy_left*100:.1f} % | {e.vibrations*100:.1f} % | {e.smoothing:.3f} | {thousands(e.max_accel)} |")
 
 
 def table_head(accel: float) -> str:
-    return TABLE_HEAD.replace("Vyhlazení [mm]", f"Vyhlazení při {accel:,.0f} mm/s² [mm]".replace(",", " "))
-
-
-TABLE_HEAD = ("| | Filtr | Zbytek na špičkách (Hz: %) | Max. odezva | Max. odezva ±posun | Zbylá energie | "
-              "Klipper vibrations | Vyhlazení [mm] | Max. akcelerace [mm/s²] |\n|---|---|---|---|---|---|---|---|---|")
+    sm = pick(f"Vyhlazení při {thousands(accel)} mm/s² [mm]", f"Smoothing at {thousands(accel)} mm/s² [mm]")
+    cols = pick(["Filtr", "Zbytek na špičkách (Hz: %)", "Max. odezva", "Max. odezva ±posun", "Zbylá energie",
+                 "Klipper vibrations", sm, "Max. akcelerace [mm/s²]"],
+                ["Filter", "Residual at peaks (Hz: %)", "Max. response", "Max. response ±shift", "Energy left",
+                 "Klipper vibrations", sm, "Max. acceleration [mm/s²]"])
+    return "| | " + " | ".join(cols) + " |\n|---|---|---|---|---|---|---|---|---|"
 
 
 def clip_md(res: AxisResult, project: Project) -> list[str]:
-    L = ["### Rozsah akcelerometru"]
+    L = [pick("### Rozsah akcelerometru", "### Accelerometer range")]
     from .firmware import summarize_clips
 
     for tid, label, c, n in summarize_clips(res.clips):
-        what = "měření bylo nejspíš ořezané" if c.level == "orez" else "hrozí ořez měření"
-        L.append(f"- {label[0].upper() + label[1:]}: {c.describe()}, {what}.")
+        what = (pick("měření bylo nejspíš ořezané", "the measurement was most likely clipped") if c.level == "orez"
+                else pick("hrozí ořez měření", "the measurement is close to clipping"))
+        label = tr(label)
+        L.append(f"- {label[0].upper() + label[1:]}: {tr(c.describe())}, {what}.")
     fw = project.fw_profile()
     if fw.clip_risk:
         L.append("")
-        L.append(f"Firmware {fw.label()}. Ořez zplošťuje vrchol rezonance a může přidat falešné špičky. "
-                 "Zesílení na buzení nezávisí, proto pomůže změřit test znovu se slabším buzením (aplikace to dělá sama) "
-                 "nebo firmware 9.2.1 a novější, kde má akcelerometr rozsah ±4 g.")
+        L.append(pick(f"Firmware {fw.label()}. Ořez zplošťuje vrchol rezonance a může přidat falešné špičky. "
+                      "Zesílení na buzení nezávisí, proto pomůže změřit test znovu se slabším buzením (aplikace to dělá sama) "
+                      "nebo firmware 9.2.1 a novější, kde má akcelerometr rozsah ±4 g.",
+                      f"Firmware {tr(fw.label())}. Clipping flattens the resonance peak and can add false peaks. "
+                      "The gain does not depend on the excitation, so measuring again with weaker excitation helps (the app "
+                      "does this itself), as does firmware 9.2.1 or newer, where the accelerometer range is ±4 g."))
     L.append("")
     return L
 
@@ -178,75 +188,92 @@ def position_matrix(res: AxisResult, project: Project):
 
 def position_table_md(res: AxisResult, project: Project) -> list[str]:
     poss, rows = position_matrix(res, project)
-    L = ["### Frekvence hlavní špičky podle polohy",
-         "| Test | " + " | ".join(poss) + " | Rozsah |", "|---|" + "---|" * (len(poss) + 1)]
+    L = [pick("### Frekvence hlavní špičky podle polohy", "### Main peak frequency by position"),
+         pick("| Test | ", "| Test | ") + " | ".join(tr(p) for p in poss) + pick(" | Rozsah |", " | Range |"),
+         "|---|" + "---|" * (len(poss) + 1)]
     for label, cells, lo, hi, sp in rows:
         rng = "–" if lo is None else f"{lo:.1f}–{hi:.1f} Hz (±{sp/2:.1f} %)"
-        L.append(f"| {label} | " + " | ".join(cells) + f" | {rng} |")
-    L += ["", "V závorce je zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu.", ""]
+        L.append(f"| {tr(label)} | " + " | ".join(tr(c) for c in cells) + f" | {rng} |")
+    L += ["", pick("V závorce je zesílení. Hodnocení shaperů bere v každé frekvenci nejhorší polohu.",
+                   "Gain in brackets. The shaper evaluation takes the worst position at each frequency."), ""]
     return L
+
+
+def _test_desc(t, n: int) -> str:
+    loc = pick(t.sensor_location, "head" if t.sensor_location == "hlava" else "bed")
+    return pick(f"{t.id} ({loc}, směr {t.sensor_direction}{', přímý' if t.direct else ''}" + (f", {n} poloh" if n > 1 else "") + ")",
+                f"{t.id} ({loc}, direction {t.sensor_direction}{', direct' if t.direct else ''}" + (f", {n} positions" if n > 1 else "") + ")")
 
 
 def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
     r = res.response
-    L = [f"## Osa {res.axis}", ""]
+    L = [pick(f"## Osa {res.axis}", f"## Axis {res.axis}"), ""]
     groups: dict[str, list] = {}
     for t in project.tests_for(res.axis):
         groups.setdefault(t.id, []).append(t)
-    tests = ", ".join(f"{ts[0].id} ({ts[0].sensor_location}, směr {ts[0].sensor_direction}{', přímý' if ts[0].direct else ''}"
-                      + (f", {len(ts)} poloh" if len(ts) > 1 else "") + ")" for ts in groups.values())
-    L.append(f"Testy: {tests}. Nejvyšší odezva bez filtru: **{r.combined.max():.2f}**.")
+    tests = ", ".join(_test_desc(ts[0], len(ts)) for ts in groups.values())
+    L.append(pick(f"Testy: {tests}. Nejvyšší odezva bez filtru: **{r.combined.max():.2f}**.",
+                  f"Tests: {tests}. Highest response without filter: **{r.combined.max():.2f}**."))
     L.append("")
-    L.append("### Rezonance")
-    L.append("| Frekvence | Odezva (součet) | Tlumení (odhad) | Kde je vidět |")
+    L.append(pick("### Rezonance", "### Resonances"))
+    L.append(pick("| Frekvence | Odezva (součet) | Tlumení (odhad) | Kde je vidět |",
+                  "| Frequency | Response (sum) | Damping (estimate) | Seen in |"))
     L.append("|---|---|---|---|")
     for p in res.peaks:
         z = f"{p.damping:.3f}" if p.damping else "–"
-        L.append(f"| {p.freq:.1f} Hz | {p.height:.2f} | {z} | {'; '.join(p.seen_in) or 'součet'} |")
+        L.append(f"| {p.freq:.1f} Hz | {p.height:.2f} | {z} | {'; '.join(tr(s) for s in p.seen_in) or pick('součet', 'sum')} |")
     L.append("")
     if res.response.multi_position:
         L += position_table_md(res, project)
     if res.clips:
         L += clip_md(res, project)
-    L.append(f"Tlumení systému použitá při hodnocení: {', '.join(f'{d:g}' for d in res.dampings)}.")
+    L.append(pick("Tlumení systému použitá při hodnocení: ", "System damping values used in the evaluation: ")
+             + ", ".join(f"{d:g}" for d in res.dampings) + ".")
     L.append("")
     rec = res.recommended.best
     kp = res.klipper_pick.klipper
-    L.append("### Doporučení")
+    L.append(pick("### Doporučení", "### Recommendation"))
     L.append(f"**{rec.shaper.label()}** → `{rec.shaper.gcode(res.axis)}`")
     if rec.shaper.type not in S.MENU_TYPES:
         m = res.menu_pick.best
         L.append("")
-        L.append(f"{rec.shaper.type} není v menu tiskárny (tam jsou jen ZVD, MZV, EI). Nastavuje se G-kódem a `M593 W1` ho uloží, "
-                 f"jen ho v menu raději nepřepínej. Nejlepší volba z menu: **{m.shaper.label()}** → `{m.shaper.gcode(res.axis)}`.")
+        L.append(pick(f"{rec.shaper.type} není v menu tiskárny (tam jsou jen ZVD, MZV, EI). Nastavuje se G-kódem a `M593 W1` ho uloží, "
+                      f"jen ho v menu raději nepřepínej. Nejlepší volba z menu: **{m.shaper.label()}** → `{m.shaper.gcode(res.axis)}`.",
+                      f"{rec.shaper.type} is not in the printer menu (only ZVD, MZV, EI are). It is set by G-code and `M593 W1` saves "
+                      f"it; better not to switch it in the menu. Best choice from the menu: **{m.shaper.label()}** → "
+                      f"`{m.shaper.gcode(res.axis)}`."))
     L.append("")
     L.append(table_head(project.print_accel))
     L.append(_ev_row("Doporučeno", rec))
     if res.menu_pick.type != res.recommended.type:
-        L.append(_ev_row("Nejlepší z menu tiskárny", res.menu_pick.best))
-    L.append(_ev_row("Výběr Klipperu", kp))
+        L.append(_ev_row(pick("Nejlepší z menu tiskárny", "Best from printer menu"), res.menu_pick.best))
+    L.append(_ev_row(pick("Výběr Klipperu", "Klipper's pick"), kp))
     if res.wizard_eval:
-        L.append(_ev_row("Průvodce na displeji (emulace)", res.wizard_eval))
+        L.append(_ev_row(pick("Průvodce na displeji (emulace)", "On-printer wizard (emulated)"), res.wizard_eval))
     for name, e in res.compare.items():
         L.append(_ev_row(name, e))
     L.append("")
-    L.append(f"### Nejlepší frekvence pro každý typ (varianta vyvážená, vyhlazení do {project.target_smoothing:g} mm)")
+    L.append(pick(f"### Nejlepší frekvence pro každý typ (varianta vyvážená, vyhlazení do {project.target_smoothing:g} mm)",
+                  f"### Best frequency for each type (balanced variant, smoothing up to {project.target_smoothing:g} mm)"))
     L.append(table_head(project.print_accel))
     for tf in sorted(res.fits, key=lambda t: t.best.max_after_robust):
         L.append(_ev_row(tf.type + (" (menu)" if tf.type in S.MENU_TYPES else ""), tf.best))
     L.append("")
     if any(e.m74 for e in [rec, *res.compare.values()]):
-        L.append("### Kompenzace hmotnosti (M74)")
-        L.append("Firmware během tisku snižuje frekvenci shaperu Y podle hmotnosti výtisku. "
-                 "Tabulka ukazuje frekvenci a nejvyšší odezvu, **kdyby rezonance zůstala na místě** (horší případ). "
-                 "Pokud rezonance s hmotností klesá stejně, platí hodnoty bez posunu.")
+        L.append(pick("### Kompenzace hmotnosti (M74)", "### Mass compensation (M74)"))
+        L.append(pick("Firmware během tisku snižuje frekvenci shaperu Y podle hmotnosti výtisku. "
+                      "Tabulka ukazuje frekvenci a nejvyšší odezvu, **kdyby rezonance zůstala na místě** (horší případ). "
+                      "Pokud rezonance s hmotností klesá stejně, platí hodnoty bez posunu.",
+                      "During printing the firmware lowers the Y shaper frequency according to the print's mass. "
+                      "The table shows the frequency and highest response **if the resonance stayed in place** (worse case). "
+                      "If the resonance drops with mass at the same rate, the unshifted values apply."))
         L.append("")
         masses = list(rec.m74)
-        L.append("| Filtr | " + " | ".join(f"{m:g} g" for m in masses) + " |")
+        L.append(pick("| Filtr | ", "| Filter | ") + " | ".join(f"{m:g} g" for m in masses) + " |")
         L.append("|---|" + "---|" * len(masses))
         for name, e in [("Doporučeno", rec), *res.compare.items()]:
             if e.m74:
-                L.append(f"| {name}: {e.shaper.label()} | " + " | ".join(
+                L.append(f"| {tr(name)}: {e.shaper.label()} | " + " | ".join(
                     f"{d['freq']:.1f} Hz → {d['max_after']:.2f}" for d in e.m74.values()) + " |")
         L.append("")
     for fp in figs:
@@ -268,6 +295,19 @@ METHOD = """## Metoda (stručně)
 - **Průvodce na displeji:** emulace M1959 (spektrum 30–80 Hz jen z přímého testu, ZVD/MZV/EI, bez omezení vyhlazení).
 """
 
+METHOD_EN = """## Method (brief)
+- **Axis response** = root sum of squares of all tests for the excited axis. For a direct test (sensor on the part the motor drives, in the excitation direction) the motor motion is subtracted: max(G − 1, 0). Cross tests use G.
+- **Second chip axis (estimate):** the MK3.5 sends a mix 0.707·(axis1 + axis2) in column Z. Without phase only a lower bound |axis2| ≥ √2·Z − |axis1| can be found. The estimate is rough and is therefore off by default (z_column_weight = 0).
+- **Cross tests:** a peak from a cross test counts only when its gain is at least 1. Weaker ones are more likely noise and are left out of the spread across positions.
+- **Variants:** sharper corners, balanced and more suppression differ in the smoothing limit at print acceleration (target − 0.03 / target / target + 0.03 mm). Smoothing in the tables is at print acceleration.
+- **Shapers** use the firmware formulas (same as Klipper), shaper damping 0.1, R = 20.
+- **Residual and response after filter:** worst case over system damping (Klipper 0.075 / 0.1 / 0.15 + measured damping of the main peak).
+- **Robustness:** response after filter also with resonances shifted by −8 to +4 % (surface, temperature, repeatability).
+- **Selection (our method):** only frequencies that, at the target smoothing, allow the print acceleration increased by the margin (see header). Of those, the ones with the lowest robust residual response (10 % tolerance), and among them the smallest smoothing. Printer menu types (ZVD, MZV, EI) are preferred within the tolerance.
+- **Klipper's pick:** Klipper's score (smoothing × function of residual vibrations above a 5 % threshold). It strongly favours low smoothing, and when residual vibrations are around 0 % everywhere, smoothing alone almost decides.
+- **On-printer wizard:** emulation of M1959 (spectrum 30–80 Hz from the direct test only, ZVD/MZV/EI, no smoothing limit).
+"""
+
 
 def plot_selection(r: AxisResult, limit: int = 4) -> dict[str, ShaperEval]:
     """Filtry do grafu: doporučený, nejlepší z menu, Klipper a první srovnávací nastavení."""
@@ -284,21 +324,26 @@ def plot_selection(r: AxisResult, limit: int = 4) -> dict[str, ShaperEval]:
 def write_outputs(project: Project, results: list[AxisResult], out: Path) -> Path:
     out.mkdir(parents=True, exist_ok=True)
     fw = project.fw_profile()
-    md = [f"# Analýza input shaperu: {project.name}", "", project.printer, "",
-          f"Firmware: {fw.label()}." + ("" if fw.known else " Verze nebyla zaznamenaná, počítá se s horším případem."), "",
-          *([f"Senzor: {project.sensor_note}.", ""] if project.sensor_note else []),
-          (f"Kritéria: {project.criteria}. " if project.criteria else "")
-          + f"Shaper musí unést akceleraci {project.print_accel:,.0f}".replace(",", " ")
-          + f" mm/s² (rezerva {round((project.accel_margin - 1) * 100):d} %) při vyhlazení nejvýš {project.target_smoothing:g} mm.", ""]
+    crit = (pick("Kritéria: ", "Criteria: ") + tr(project.criteria) + ". ") if project.criteria else ""
+    margin = round((project.accel_margin - 1) * 100)
+    md = [pick(f"# Analýza input shaperu: {project.name}", f"# Input shaper analysis: {project.name}"), "", project.printer, "",
+          f"Firmware: {tr(fw.label())}." + ("" if fw.known else pick(" Verze nebyla zaznamenaná, počítá se s horším případem.",
+                                                                    " The version was not recorded, the worse case is assumed.")), "",
+          *([pick("Senzor: ", "Sensor: ") + f"{project.sensor_note}.", ""] if project.sensor_note else []),
+          crit + pick(f"Shaper musí unést akceleraci {thousands(project.print_accel)} mm/s² (rezerva {margin:d} %) při vyhlazení "
+                      f"nejvýš {project.target_smoothing:g} mm.",
+                      f"The shaper must allow an acceleration of {thousands(project.print_accel)} mm/s² ({margin:d} % margin) with "
+                      f"smoothing of at most {project.target_smoothing:g} mm."), ""]
     if project.perimeter_accel:
         sm = "; ".join(f"{r.axis} {S.smoothing(r.recommended.best.shaper, project.perimeter_accel):.3f} mm" for r in results)
-        md += [f"Vyhlazení doporučeného nastavení při akceleraci vnějších perimetrů {project.perimeter_accel:,.0f} mm/s²: ".replace(",", " ")
+        md += [pick(f"Vyhlazení doporučeného nastavení při akceleraci vnějších perimetrů {thousands(project.perimeter_accel)} mm/s²: ",
+                    f"Smoothing of the recommended setting at external perimeter acceleration {thousands(project.perimeter_accel)} mm/s²: ")
                + sm + ".", ""]
-    md.append("## Výsledek")
+    md.append(pick("## Výsledek", "## Result"))
     md.append("```gcode")
     for r in results:
         md.append(f"{r.recommended.best.shaper.gcode(r.axis)}   ; {r.axis}: {r.recommended.best.shaper.label()}")
-    md.append("M593 W1   ; uložit do EEPROM (až po ověření tiskem)")
+    md.append(pick("M593 W1   ; uložit do EEPROM (až po ověření tiskem)", "M593 W1   ; save to EEPROM (only after a test print)"))
     md.append("```")
     md.append("")
     js = {"project": project.name, "print_accel": project.print_accel, "axes": {}}
@@ -323,9 +368,9 @@ def write_outputs(project: Project, results: list[AxisResult], out: Path) -> Pat
             "per_type": {tf.type: {"ours": _ev_json(tf.best), "klipper": _ev_json(tf.klipper)} for tf in r.fits},
             "compare": {n: _ev_json(e) for n, e in r.compare.items()},
         }
-    md.append(METHOD)
+    md.append(pick(METHOD, METHOD_EN))
     path = out / "souhrn.md"
-    path.write_text(_czech_decimals("\n".join(md)), encoding="utf-8")
+    path.write_text(localize_md("\n".join(md)), encoding="utf-8")
     (out / "vysledky.json").write_text(json.dumps(js, ensure_ascii=False, indent=2), encoding="utf-8")
     return path
 
@@ -338,6 +383,15 @@ def _ev_json(e: ShaperEval) -> dict:
         "peak_residuals": {f"{k:.2f}": v for k, v in e.peak_residuals.items()},
         "m74": {f"{k:g}": v for k, v in e.m74.items()},
     }
+
+
+def localize_md(text: str) -> str:
+    """Čeština: desetinné čárky. Angličtina: přeložit řádky (mimo odkazy na obrázky)."""
+    from . import i18n
+
+    if i18n.LANG == "cs":
+        return _czech_decimals(text)
+    return text
 
 
 def _czech_decimals(text: str) -> str:

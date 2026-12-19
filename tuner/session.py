@@ -1,6 +1,8 @@
 """Uložení měření z aplikace do složky projektu (raw výstupy + project.json)."""
 from __future__ import annotations
 
+from .i18n import pick
+
 import json
 from datetime import datetime
 from pathlib import Path
@@ -42,7 +44,8 @@ def write_project(folder: Path, tests: list[TestDef], printer_label: str, print_
             compare["Původní v tiskárně"] = cur
     compare.update(DEFAULT_COMPARE)
     cfg = {
-        "name": f"Měření {datetime.now().strftime('%d. %m. %Y %H:%M').lstrip('0')}",
+        "name": pick(f"Měření {datetime.now().strftime('%d. %m. %Y %H:%M').lstrip('0')}",
+                     f"Measurement {datetime.now().strftime('%Y-%m-%d %H:%M')}"),
         "printer": printer_label,
         "firmware": firmware,
         "sensor_note": sensor_note,

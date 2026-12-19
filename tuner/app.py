@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QHeaderView, QApplication, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
                                QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QWizard,
@@ -632,7 +632,7 @@ class ConnectPage(QWizardPage):
             st.printer, st.backup, st.machine_accel = pr, backup, cap
             st.firmware, st.fw = info.firmware, info.fw
             st.model = info.model if info.model != "?" else "mk35"
-            st.printer_label = f"{info.machine}, {info.firmware}" + (" (simulace)" if pr.simulated else "")
+            st.printer_label = f"{info.machine}, {info.firmware}" + (tr(" (simulace)") if pr.simulated else "")
             if info.model == "mk35":
                 warn = ""
             elif info.model == "mk4":
@@ -1391,8 +1391,8 @@ class ResultsPage(QWizardPage):
         self.vbtn[st.variant].setChecked(True)
         self.vgroup.blockSignals(False)
         rows = [(r, r.variant(k), k) for r in st.results for k in keys if r.variant(k) and not r.variant(k).same_as]
-        cols = ["Osa", "Varianta", "Filtr", "Zbytek vibrací", f"Vyhlazení perimetry ({pa:.0f})",
-                f"Vyhlazení výplň ({p.print_accel:.0f})", "Hodnocení"]
+        cols = ["Osa", "Varianta", "Filtr", "Zbytek\nvibrací", f"Vyhlazení\nperimetry ({pa:.0f})",
+                f"Vyhlazení\nvýplň ({p.print_accel:.0f})", "Hodnocení"]
         t = self.vtable
         t.clear()
         t.setColumnCount(len(cols))
@@ -1412,8 +1412,11 @@ class ResultsPage(QWizardPage):
                     f.setBold(True)
                     it.setFont(f)
                 t.setItem(i, j, it)
-        t.resizeColumnsToContents()
-        t.horizontalHeader().setStretchLastSection(True)
+        # Úzké sloupce podle obsahu, varianta a hodnocení se dělí o zbytek šířky a zalamují se (nic se neořízne)
+        t.setWordWrap(True)
+        hh = t.horizontalHeader()
+        for j in range(len(cols)):
+            hh.setSectionResizeMode(j, QHeaderView.Stretch if j in (1, len(cols) - 1) else QHeaderView.ResizeToContents)
         t.resizeRowsToContents()
         h = t.horizontalHeader().height() + sum(t.rowHeight(i) for i in range(len(rows))) + 6
         t.setFixedHeight(max(h, 60))

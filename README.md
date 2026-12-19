@@ -10,7 +10,7 @@ A Windows desktop wizard for the Prusa MK3.5 (MK4, MK4S and MK3.9 experimental) 
 3. evaluates all measurements together,
 4. recommends input shaper settings that can be sent straight to the printer.
 
-Optionally it creates a PDF report and a test tower. The user interface is available in **English and Czech** (switch on the start page); the PDF/Markdown report is in Czech for now.
+Optionally it creates a PDF report and a test tower. The user interface is available in **English and Czech** (switch on the start page); the PDF and Markdown report follow the selected language.
 
 ## Download and run
 

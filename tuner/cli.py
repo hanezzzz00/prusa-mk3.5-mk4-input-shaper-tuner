@@ -59,6 +59,7 @@ def main(argv=None) -> int:
         a.add_argument("--smoothing", type=float, help="cílové vyhlazení [mm] (přepíše project.json)")
         a.add_argument("--perimeter", type=float, help="akcelerace vnějších perimetrů [mm/s²] (přepíše project.json)")
         a.add_argument("--margin", type=float, help="rezerva akcelerace, např. 1.05 (přepíše project.json)")
+        a.add_argument("--lang", choices=("cs", "en"), help="jazyk výstupu (výchozí TUNER_LANG, jinak cs)")
 
     t = sub.add_parser("tower", help="vložit M593 po pásmech do nasliceované věže")
     t.add_argument("gcode", type=Path, help="textový .gcode z PrusaSliceru")
@@ -82,6 +83,10 @@ def main(argv=None) -> int:
     sub.add_parser("slicer", help="vypsat kritéria z profilu vybraného v PrusaSliceru")
 
     args = ap.parse_args(argv)
+    import os
+
+    from .i18n import set_lang
+    set_lang(getattr(args, "lang", None) or os.environ.get("TUNER_LANG", "cs"))
 
     if args.cmd == "slicer":
         from . import prusaslicer

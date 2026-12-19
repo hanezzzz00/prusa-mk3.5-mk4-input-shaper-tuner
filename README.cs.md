@@ -10,7 +10,7 @@ Desktopová aplikace pro Windows s průvodcem pro tiskárnu Prusa MK3.5 (MK4, MK
 3. vyhodnotí všechna měření najednou,
 4. doporučí nastavení input shaperu, které jde rovnou poslat do tiskárny.
 
-Volitelně vytvoří PDF report a testovací věž. Rozhraní je **česky i anglicky** (přepínač na úvodní stránce), PDF report zatím jen česky.
+Volitelně vytvoří PDF report a testovací věž. Rozhraní je **česky i anglicky** (přepínač na úvodní stránce), PDF report i souhrn se vytvoří ve zvoleném jazyce.
 
 ## Jak spustit na Windows
 
