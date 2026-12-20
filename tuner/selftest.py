@@ -116,6 +116,30 @@ def run_selftest(w):
 
     def s_results():
         shot("06_vysledky")
+        page = w.currentPage()
+        page.vbtn["jemny"].setChecked(True)
+        wait_until(lambda: page.ready, s_results_pref)
+
+    def s_results_pref():
+        page = w.currentPage()
+        print("PREFERENCE jemny:", ", ".join(f"{ax} {sh.label()}" for ax, sh in page.sset.recommended.shapers.items()),
+              "| alternativ:", len(page.sset.alternatives), "| referencí:", len(page.sset.references))
+        shot("06b_vysledky_jemny")
+        page.tabs.setCurrentIndex(1)
+        shot("06c_osa_x")
+        page.tabs.setCurrentIndex(0)
+        from .app import TowerDialog
+
+        dlg = TowerDialog(st, w)
+        dlg.show()
+        QApplication.processEvents()
+        dlg.grab().save(str(out / "06d_vez.png"))
+        print("VEZ pásma:", dlg.table.rowCount(), "| druhá osa:", dlg.fixed.text())
+        dlg.close()
+        page.vbtn["vyvazeny"].setChecked(True)
+        wait_until(lambda: page.ready, s_apply)
+
+    def s_apply():
         nxt()
         page = w.currentPage()
         shot("07_pouzit")

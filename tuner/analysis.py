@@ -410,7 +410,7 @@ class AxisResult:
     zv_tune: dict | None
     position_peaks: list[PositionPeak] = field(default_factory=list)
     clips: list = field(default_factory=list)  # [(TestRun, ClipCheck)] s úrovní riziko/ořez
-    variants: list = field(default_factory=list)  # [Variant] ostřejší / vyvážené / víc potlačení
+    variants: list = field(default_factory=list)  # [Variant] jemný / vyvážený / agresivní
 
     def variant(self, key: str):
         return next((v for v in self.variants if v.key == key), None)
@@ -418,31 +418,41 @@ class AxisResult:
 
 @dataclass
 class Variant:
-    """Doporučení pro jednu mez vyhlazení (při akceleraci tisku)."""
+    """Nejlepší volba pro jednu třídu vyhlazení (criteria.CLASSES) při akceleraci vnějších perimetrů."""
 
-    key: str  # ostre | vyvazene | potlaceni
-    limit: float  # mm při akceleraci tisku × rezerva
+    key: str  # jemny | vyvazeny | agresivni
+    limit: float  # mez vyhlazení, do které se hledalo (mm)
     pick: TypeFit
     menu: TypeFit
     same_as: str | None = None  # prakticky shodná s jinou variantou (v nabídce se nezobrazí zvlášť)
+    fits: list = field(default_factory=list)  # [TypeFit] všechny typy pro tuto mez
 
 
-VARIANT_KEYS = ("ostre", "vyvazene", "potlaceni")
+VARIANT_KEYS = ("jemny", "vyvazeny", "agresivni")
 
 
-def variant_limits(target: float) -> dict[str, float]:
-    return {"ostre": round(max(0.06, target - 0.03), 3), "vyvazene": target, "potlaceni": round(target + 0.03, 3)}
+def variant_limits(target: float | None = None) -> dict[str, float]:
+    """Meze hledání pro třídy vyhlazení (target se už nepoužívá, třídy jsou pevné)."""
+    from .criteria import CLASSES
+
+    return {c.key: c.search for c in CLASSES}
 
 
 def smoothing_verdict(mm: float) -> str:
-    """Slovní hodnocení vyhlazení rohů (mm)."""
-    if mm <= 0.08:
-        return "téměř nepostřehnutelné"
-    if mm <= 0.12:
-        return "běžné (výchozí mez Klipperu)"
-    if mm <= 0.16:
-        return "mírně zaoblené rohy"
-    return "výrazné, rohy viditelně zaoblené"
+    """Slovní hodnocení vyhlazení rohů (mm) podle třídy."""
+    from .criteria import class_of
+
+    c = class_of(mm)
+    return f"{c.short}: {c.desc}"
+
+
+def apply_preference(results: list, pref: str) -> None:
+    """Nastaví doporučení všech os podle zvolené třídy vyhlazení (bez nového výpočtu)."""
+    for r in results:
+        v = r.variant(pref) or r.variant("vyvazeny")
+        if v is None:
+            continue
+        r.recommended, r.menu_pick, r.fits = v.pick, v.menu, v.fits
 
 
 def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
@@ -461,12 +471,13 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
     masses = tuple(project.typical_print_mass_g) if m74 else ()
     variants = []
     fits = None
-    for key, lim in variant_limits(project.target_smoothing).items():
+    pref = project.preference if project.preference in VARIANT_KEYS else "vyvazeny"
+    for key, lim in variant_limits().items():
         vf = [fit_type(k, resp, peaks, project.print_accel, lim, dampings, m74, masses,
                        accel_margin=project.accel_margin) for k in types]
-        if key == "vyvazene":
+        if key == pref:
             fits = vf
-        v = Variant(key, lim, pick_ours(vf), pick_ours([tf for tf in vf if tf.type in S.MENU_TYPES]))
+        v = Variant(key, lim, pick_ours(vf), pick_ours([tf for tf in vf if tf.type in S.MENU_TYPES]), fits=vf)
         for o in variants:  # prakticky stejná volba jako už nalezená varianta -> sloučit
             a, b = o.pick.best, v.pick.best
             if (a.shaper.type == b.shaper.type and abs(a.shaper.freq - b.shaper.freq) <= 0.03 * a.shaper.freq
@@ -475,8 +486,8 @@ def analyze_axis(project: Project, axis: str, types=S.ALL_TYPES) -> AxisResult:
                 break
         variants.append(v)
     kp = pick_klipper(fits)
-    rec = next(v for v in variants if v.key == "vyvazene").pick
-    menu = next(v for v in variants if v.key == "vyvazene").menu
+    rec = next(v for v in variants if v.key == pref).pick
+    menu = next(v for v in variants if v.key == pref).menu
     compare = {}
     for name, cfg in project.current.items():
         if axis in cfg:

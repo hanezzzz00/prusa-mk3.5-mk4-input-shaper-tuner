@@ -127,6 +127,14 @@ def plot_shapers(res: AxisResult, out: Path, extra: dict[str, ShaperEval]) -> Pa
     return path
 
 
+REF_NAMES = ("Původní v tiskárně", "Tovární")
+
+
+def ref_items(res: AxisResult) -> list:
+    """Srovnávací nastavení do výstupů: jen původní v tiskárně a tovární (ne vlastní pojmenovaná nastavení)."""
+    return [(n, e) for n, e in res.compare.items() if n in REF_NAMES]
+
+
 def _ev_row(name: str, e: ShaperEval) -> str:
     res = " · ".join(f"{f:.1f}: {v*100:.0f} %" for f, v in e.peak_residuals.items())
     return (f"| {tr(name)} | **{e.shaper.label()}** | {res} | {e.max_after:.2f} | {e.max_after_robust:.2f} | "
@@ -254,16 +262,16 @@ def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
     L.append(_ev_row(pick("Výběr Klipperu", "Klipper's pick"), kp))
     if res.wizard_eval:
         L.append(_ev_row(pick("Průvodce na displeji (emulace)", "On-printer wizard (emulated)"), res.wizard_eval))
-    for name, e in res.compare.items():
+    for name, e in ref_items(res):
         L.append(_ev_row(name, e))
     L.append("")
-    L.append(pick(f"### Nejlepší frekvence pro každý typ (varianta vyvážená, vyhlazení do {project.target_smoothing:g} mm)",
-                  f"### Best frequency for each type (balanced variant, smoothing up to {project.target_smoothing:g} mm)"))
+    L.append(pick(f"### Nejlepší frekvence pro každý typ (vyhlazení do {project.target_smoothing:g} mm)",
+                  f"### Best frequency for each type (smoothing up to {project.target_smoothing:g} mm)"))
     L.append(table_head(project.print_accel))
     for tf in sorted(res.fits, key=lambda t: t.best.max_after_robust):
         L.append(_ev_row(tf.type + (" (menu)" if tf.type in S.MENU_TYPES else ""), tf.best))
     L.append("")
-    if any(e.m74 for e in [rec, *res.compare.values()]):
+    if any(e.m74 for e in [rec, *dict(ref_items(res)).values()]):
         L.append(pick("### Kompenzace hmotnosti (M74)", "### Mass compensation (M74)"))
         L.append(pick("Firmware během tisku snižuje frekvenci shaperu Y podle hmotnosti výtisku. "
                       "Tabulka ukazuje frekvenci a nejvyšší odezvu, **kdyby rezonance zůstala na místě** (horší případ). "
@@ -275,7 +283,7 @@ def axis_markdown(res: AxisResult, project: Project, figs: list[Path]) -> str:
         masses = list(rec.m74)
         L.append(pick("| Filtr | ", "| Filter | ") + " | ".join(f"{m:g} g" for m in masses) + " |")
         L.append("|---|" + "---|" * len(masses))
-        for name, e in [("Doporučeno", rec), *res.compare.items()]:
+        for name, e in [("Doporučeno", rec), *ref_items(res)]:
             if e.m74:
                 L.append(f"| {tr(name)}: {e.shaper.label()} | " + " | ".join(
                     f"{d['freq']:.1f} Hz → {d['max_after']:.2f}" for d in e.m74.values()) + " |")
@@ -290,11 +298,11 @@ METHOD = """## Metoda (stručně)
 - **Odezva osy** = kvadratický součet všech testů dané osy buzení. U přímého testu (senzor na díle, který motor pohání, ve směru buzení) se odečte pohyb motoru: max(G − 1, 0). U křížových testů se bere G.
 - **Druhá osa čipu (odhad):** MK3.5 posílá ve sloupci Z směs 0,707·(osa1 + osa2). Bez fáze jde určit jen dolní mez |osa2| ≥ √2·Z − |osa1|. Odhad je hrubý, a proto se ve výchozím stavu nepočítá (z_column_weight = 0).
 - **Křížové testy:** špička z křížového testu se počítá, jen když má zesílení aspoň 1. Slabší je spíš šum a do rozptylu podle polohy se nezapočítá.
-- **Varianty:** ostřejší rohy, vyvážená a víc potlačení se liší mezí vyhlazení při akceleraci tisku (cíl − 0,03 / cíl / cíl + 0,03 mm). Vyhlazení v tabulkách je při akceleraci tisku.
+- **Třídy vyhlazení:** jemný ≤ 0,10 mm (prakticky nerozeznatelné), vyvážený ≤ 0,20 mm (mírné zakulacení rohů, výchozí), agresivní > 0,20 mm (znatelné zaoblení). Vyhlazení se hodnotí při akceleraci vnějších perimetrů z tiskového profilu, strop stroje je jen horní mez.
 - **Shapery** podle vzorců firmwaru (stejné jako Klipper), tlumení shaperu 0,1, R = 20.
 - **Zbytek a odezva po filtru:** nejhorší případ přes tlumení systému (Klipper 0,075 / 0,1 / 0,15 + naměřené tlumení hlavní špičky).
 - **Robustnost:** odezva po filtru i při posunu rezonancí o −8 až +4 % (podklad, teplota, opakovatelnost).
-- **Výběr (naše metoda):** jen frekvence, které při cílovém vyhlazení dovolí akceleraci tisku navýšenou o rezervu (viz hlavička). Z nich ty s nejnižší robustní zbytkovou odezvou (tolerance 10 %) a mezi nimi nejmenší vyhlazení. Typy z menu tiskárny (ZVD, MZV, EI) mají v toleranci přednost.
+- **Výběr (naše metoda):** jen frekvence, jejichž vyhlazení při akceleraci vnějších perimetrů nepřekročí mez zvolené třídy. Z nich ty s nejnižší robustní zbytkovou odezvou (tolerance 10 %) a mezi nimi nejmenší vyhlazení. Typy z menu tiskárny (ZVD, MZV, EI) mají v toleranci přednost.
 - **Výběr Klipperu:** Klipperovo skóre (vyhlazení × funkce zbytkových vibrací nad prahem 5 %). Silně upřednostňuje malé vyhlazení, a když jsou zbytkové vibrace všude kolem 0 %, rozhoduje skoro jen vyhlazení.
 - **Průvodce na displeji:** emulace M1959 (spektrum 30–80 Hz jen z přímého testu, ZVD/MZV/EI, bez omezení vyhlazení).
 """
@@ -303,11 +311,11 @@ METHOD_EN = """## Method (brief)
 - **Axis response** = root sum of squares of all tests for the excited axis. For a direct test (sensor on the part the motor drives, in the excitation direction) the motor motion is subtracted: max(G − 1, 0). Cross tests use G.
 - **Second chip axis (estimate):** the MK3.5 sends a mix 0.707·(axis1 + axis2) in column Z. Without phase only a lower bound |axis2| ≥ √2·Z − |axis1| can be found. The estimate is rough and is therefore off by default (z_column_weight = 0).
 - **Cross tests:** a peak from a cross test counts only when its gain is at least 1. Weaker ones are more likely noise and are left out of the spread across positions.
-- **Variants:** sharper corners, balanced and more suppression differ in the smoothing limit at print acceleration (target − 0.03 / target / target + 0.03 mm). Smoothing in the tables is at print acceleration.
+- **Smoothing classes:** gentle ≤ 0.10 mm (practically indistinguishable), balanced ≤ 0.20 mm (slight corner rounding, default), aggressive > 0.20 mm (noticeable rounding). Smoothing is evaluated at the external perimeter acceleration from the print profile; the machine limit is only an upper bound.
 - **Shapers** use the firmware formulas (same as Klipper), shaper damping 0.1, R = 20.
 - **Residual and response after filter:** worst case over system damping (Klipper 0.075 / 0.1 / 0.15 + measured damping of the main peak).
 - **Robustness:** response after filter also with resonances shifted by −8 to +4 % (surface, temperature, repeatability).
-- **Selection (our method):** only frequencies that, at the target smoothing, allow the print acceleration increased by the margin (see header). Of those, the ones with the lowest robust residual response (10 % tolerance), and among them the smallest smoothing. Printer menu types (ZVD, MZV, EI) are preferred within the tolerance.
+- **Selection (our method):** only frequencies whose smoothing at the external perimeter acceleration stays within the chosen class limit. Of those, the ones with the lowest robust residual response (10 % tolerance), and among them the smallest smoothing. Printer menu types (ZVD, MZV, EI) are preferred within the tolerance.
 - **Klipper's pick:** Klipper's score (smoothing × function of residual vibrations above a 5 % threshold). It strongly favours low smoothing, and when residual vibrations are around 0 % everywhere, smoothing alone almost decides.
 - **On-printer wizard:** emulation of M1959 (spectrum 30–80 Hz from the direct test only, ZVD/MZV/EI, no smoothing limit).
 """
@@ -319,7 +327,7 @@ def plot_selection(r: AxisResult, limit: int = 4) -> dict[str, ShaperEval]:
     if r.menu_pick.type != r.recommended.type:
         extra["Nejlepší z menu"] = r.menu_pick.best
     extra["Klipper"] = r.klipper_pick.klipper
-    for name, e in r.compare.items():
+    for name, e in ref_items(r):
         if e.shaper.label() not in {x.shaper.label() for x in extra.values()} and len(extra) < limit:
             extra[name] = e
     return extra
@@ -329,26 +337,17 @@ def write_outputs(project: Project, results: list[AxisResult], out: Path) -> Pat
     out.mkdir(parents=True, exist_ok=True)
     fw = project.fw_profile()
     crit = (pick("Kritéria: ", "Criteria: ") + tr(project.criteria) + ". ") if project.criteria else ""
-    margin = round((project.accel_margin - 1) * 100)
+    from .criteria import preference as _pref
+
+    pc = _pref(project.preference)
     md = [pick(f"# Analýza input shaperu: {project.name}", f"# Input shaper analysis: {project.name}"), "", project.printer, "",
           f"Firmware: {tr(fw.label())}." + ("" if fw.known else pick(" Verze nebyla zaznamenaná, počítá se s horším případem.",
                                                                     " The version was not recorded, the worse case is assumed.")), "",
           *([pick("Senzor: ", "Sensor: ") + f"{project.sensor_note}.", ""] if project.sensor_note else []),
-          crit + pick(f"Vyhlazení rohů se hlídá při akceleraci viditelných ploch (vnější perimetry) {thousands(project.print_accel)} "
-                      f"mm/s² (rezerva {margin:d} %): nejvýš {project.target_smoothing:g} mm. Zbytkové vibrace na akceleraci "
-                      "nezávisí a hodnotí se pro celý tisk.",
-                      f"Corner smoothing is checked at the acceleration of visible surfaces (external perimeters) "
-                      f"{thousands(project.print_accel)} mm/s² ({margin:d} % margin): at most {project.target_smoothing:g} mm. "
-                      "Residual vibration does not depend on acceleration and is evaluated for the whole print."), ""]
-    if project.infill_accel and project.infill_accel > project.print_accel + 0.5:
-        sm = "; ".join(f"{r.axis} {S.smoothing(r.recommended.best.shaper, project.infill_accel):.3f} mm" for r in results)
-        md += [pick(f"Výplň ({thousands(project.infill_accel)} mm/s², není vidět): vyhlazení ",
-                    f"Infill ({thousands(project.infill_accel)} mm/s², not visible): smoothing ") + sm + ".", ""]
-    if project.perimeter_accel:
-        sm = "; ".join(f"{r.axis} {S.smoothing(r.recommended.best.shaper, project.perimeter_accel):.3f} mm" for r in results)
-        md += [pick(f"Vyhlazení doporučeného nastavení při akceleraci vnějších perimetrů {thousands(project.perimeter_accel)} mm/s²: ",
-                    f"Smoothing of the recommended setting at external perimeter acceleration {thousands(project.perimeter_accel)} mm/s²: ")
-               + sm + ".", ""]
+          crit + pick(f"Vyhlazení rohů se hodnotí při akceleraci vnějších perimetrů {thousands(project.print_accel)} mm/s². "
+                      f"Kritérium: {pc.name} ({pc.range_text}).",
+                      f"Corner smoothing is evaluated at the external perimeter acceleration {thousands(project.print_accel)} "
+                      f"mm/s². Criterion: {pc.name} ({pc.range_text})."), ""]
     md.append(pick("## Výsledek", "## Result"))
     md.append("```gcode")
     for r in results:
@@ -421,3 +420,158 @@ def _czech_decimals(text: str) -> str:
         parts = [p if p.startswith("`") else re.sub(r"(?<![\d.])(?<!MK)(\d+)\.(\d+)(?![\d]*\.\d)", r"\1,\2", p) for p in parts]
         out.append("".join(parts))
     return "\n".join(out)
+
+
+# ---------------------------------------------------------------------------
+# Grafy karet nastavení (PDF report i aplikace): stejné měřítko na všech kartách
+# ---------------------------------------------------------------------------
+AXIS_COLOR = {"X": "#257de0", "Y": "#e8590c"}
+BANDS = [(0.0, 0.10, "#e3f2e6"), (0.10, 0.20, "#fcf3dc"), (0.20, 1.0, "#fbe4e0")]
+
+
+def _card_style(ax):
+    ax.grid(True, color=GRID, lw=0.6)
+    ax.set_axisbelow(True)
+    for s in ("top", "right"):
+        ax.spines[s].set_visible(False)
+    for s in ("left", "bottom"):
+        ax.spines[s].set_color("#bdbdbd")
+    ax.tick_params(colors=TEXT2, labelsize=7)
+
+
+def _hz(x: float) -> str:
+    from .i18n import num
+
+    return num(x, 1).rstrip("0").rstrip(",.") if abs(x - round(x)) < 0.05 else num(x, 1)
+
+
+def shaper_label(sh) -> str:
+    return f"{sh.type} {_hz(sh.freq)} Hz"
+
+
+def vib_ylim(results: list[AxisResult]) -> tuple[float, float]:
+    top = max(float(r.response.combined.max()) for r in results)
+    return 0.01, max(5.0, top * 1.4)
+
+
+def accel_xlim(accel: float, machine: float) -> tuple[float, float]:
+    hi = max(5000.0, accel * 1.25, (machine or 0) * 1.15)
+    return 500.0, float(np.ceil(hi / 1000.0) * 1000.0)
+
+
+def plot_card_vibr(shapers: dict, results: list[AxisResult], path: Path, size=(3.55, 2.35), dpi=220) -> Path:
+    """Zbytkové vibrace po filtru: osy X a Y v jednom grafu, tečkovaně bez filtru."""
+    by_axis = {r.axis: r for r in results}
+    ylim = vib_ylim(results)
+    fig, a = plt.subplots(figsize=size, dpi=dpi)
+    floor = ylim[0] * 1.05
+    fmax = 15.0
+    for ax_name, sh in shapers.items():
+        r = by_axis[ax_name]
+        f = r.response.freq
+        fmax = max(fmax, float(f.max()))
+        col = AXIS_COLOR.get(ax_name, NEUTRAL)
+        a.plot(f, np.maximum(r.response.combined, floor), color=col, lw=0.8, ls=(0, (1.2, 1.4)), alpha=0.6)
+        y = r.response.combined * S.worst_response(sh, f, r.dampings)
+        a.plot(f, np.maximum(y, floor), color=col, lw=1.6, label=f"{ax_name}: {shaper_label(sh)}")
+    a.plot([], [], color=TEXT2, lw=0.9, ls=(0, (1.2, 1.4)), label=pick("bez filtru", "no filter"))
+    a.set_yscale("log")
+    a.set_ylim(*ylim)
+    f0 = min(float(r.response.freq.min()) for r in results)
+    a.set_xlim(f0, fmax)
+    a.set_xlabel(pick("frekvence [Hz]", "frequency [Hz]"), color=TEXT2)
+    a.set_ylabel(pick("zbytková odezva [–]", "residual response [–]"), color=TEXT2)
+    a.set_title(pick("Zbytkové vibrace po filtru", "Residual vibration after filter"), loc="left", fontsize=8,
+                color=TEXT, pad=32)
+    a.legend(frameon=False, fontsize=6.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, handlelength=1.6,
+             columnspacing=1.0, borderaxespad=0.1)
+    _card_style(a)
+    fig.subplots_adjust(left=0.15, right=0.88, bottom=0.2, top=0.70)
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_card_smooth(shapers: dict, accel: float, machine: float, path: Path, size=(3.55, 2.35), dpi=220) -> Path:
+    """Vyhlazení podle akcelerace s pásmy tříd. Tečka = vyhlazení při akceleraci vnějších perimetrů."""
+    import matplotlib.transforms as mtrans
+
+    from .criteria import CLASSES
+
+    xlim = accel_xlim(accel, machine)
+    acc = np.linspace(*xlim, 120)
+    sm_all = [S.smoothing(sh, xlim[1]) for sh in shapers.values()]
+    ytop = max(0.32, min(0.6, max(sm_all) * 1.05)) if sm_all else 0.32
+    fig, a = plt.subplots(figsize=size, dpi=dpi)
+    for lo, hi, c in BANDS:
+        a.axhspan(lo, hi, color=c, lw=0)
+    for ax_name, sh in shapers.items():
+        col = AXIS_COLOR.get(ax_name, NEUTRAL)
+        a.plot(acc, [S.smoothing(sh, x) for x in acc], color=col, lw=1.5, label=f"{ax_name}: {shaper_label(sh)}")
+        a.plot([accel], [S.smoothing(sh, accel)], "o", ms=4.5, color=col, mec="white", mew=0.8, zorder=5)
+    a.axvline(accel, color=TEXT, lw=0.8, ls="--")
+    # popisky svislých čar dole ve volném pásmu pod křivkami (nepřekrývají křivky)
+    a.text(accel + (xlim[1] - xlim[0]) * 0.011, ytop * 0.02, pick("vnější\nperimetry", "external\nperimeters"),
+           ha="left", va="bottom", fontsize=5.8, color=TEXT, linespacing=0.95)
+    if machine and xlim[0] < machine < xlim[1] and abs(machine - accel) > 1:
+        a.axvline(machine, color=TEXT2, lw=0.7, ls=":")
+        a.text(machine + (xlim[1] - xlim[0]) * 0.011, ytop * 0.02, pick("strop\nstroje", "machine\nlimit"),
+               ha="left", va="bottom", fontsize=5.8, color=TEXT2, linespacing=0.95)
+    a.set_xlim(*xlim)
+    a.set_ylim(0, ytop)
+    tr2 = mtrans.blended_transform_factory(a.transAxes, a.transData)
+    for (lo, hi, _), c in zip(BANDS, CLASSES):
+        mid = (lo + min(hi, ytop)) / 2
+        a.text(1.015, mid, c.short, transform=tr2, ha="left", va="center", fontsize=6, color=TEXT2)
+    a.set_xlabel(pick("akcelerace [mm/s²]", "acceleration [mm/s²]"), color=TEXT2)
+    a.set_ylabel(pick("vyhlazení [mm]", "smoothing [mm]"), color=TEXT2)
+    a.set_title(pick("Vyhlazení podle akcelerace", "Smoothing vs. acceleration"), loc="left", fontsize=8, color=TEXT,
+                pad=32)
+    a.legend(frameon=False, fontsize=6.5, loc="lower left", bbox_to_anchor=(0, 1.0), ncol=2, handlelength=1.6,
+             columnspacing=1.0, borderaxespad=0.1)
+    _card_style(a)
+    fig.subplots_adjust(left=0.15, right=0.84, bottom=0.2, top=0.70)
+    fig.savefig(path)
+    plt.close(fig)
+    return path
+
+
+def plot_raw(res: AxisResult, path: Path, size=(7.2, 2.5), dpi=220) -> Path:
+    """Extrakt naměřených dat osy: vstup hodnocení (nejhorší poloha), rozsah přes polohy, špičky."""
+    import matplotlib.transforms as mtrans
+
+    from .i18n import num
+
+    f = res.response.freq
+    col = AXIS_COLOR.get(res.axis, NEUTRAL)
+    fig, a = plt.subplots(figsize=size, dpi=dpi)
+    pos = res.response.per_position
+    if len(pos) > 1:
+        arr = np.array(list(pos.values()))
+        a.fill_between(f, arr.min(0), arr.max(0), color=col, alpha=0.18, lw=0,
+                       label=pick(f"rozsah přes {len(pos)} poloh", f"range over {len(pos)} positions"))
+        if "střed" in pos:
+            a.plot(f, pos["střed"], color=col, lw=1.0, alpha=0.9, label=pick("střed", "centre"))
+        main_label = pick("nejhorší poloha (vstup hodnocení)", "worst position (evaluation input)")
+    else:
+        main_label = pick("odezva osy (vstup hodnocení)", "axis response (evaluation input)")
+    a.plot(f, res.response.combined, color=TEXT, lw=1.4, label=main_label)
+    tr_ = mtrans.blended_transform_factory(a.transData, a.transAxes)
+    span = float(f.max() - f.min()) or 1.0
+    last, row = -1e9, 0
+    for p in sorted(res.peaks, key=lambda p: p.freq):
+        a.axvline(p.freq, color="#9a9a9a", lw=0.6, ls=":")
+        row = (row + 1) % 2 if (p.freq - last) < span * 0.045 else 0  # blízké špičky: popisek o řádek výš
+        last = p.freq
+        a.text(p.freq, 1.01 + 0.075 * row, num(p.freq, 1), transform=tr_, ha="center", va="bottom", fontsize=6.5,
+               color=TEXT2)
+    a.set_ylim(0, float(res.response.combined.max()) * 1.08)
+    a.set_xlim(float(f.min()), float(f.max()))
+    a.set_xlabel(pick("frekvence [Hz]", "frequency [Hz]"), color=TEXT2)
+    a.set_ylabel(pick("zesílení [–]", "gain [–]"), color=TEXT2)
+    a.legend(frameon=False, fontsize=6.5, loc="upper left", bbox_to_anchor=(0, -0.22), ncol=3)
+    _card_style(a)
+    fig.tight_layout(pad=0.4)
+    fig.savefig(path)
+    plt.close(fig)
+    return path

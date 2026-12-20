@@ -172,6 +172,15 @@ EN: dict[str, str] = {
                                "heavy prints the slicer lowers the limit down to 2500 mm/s².",
     "Z PrusaSliceru: ": "From PrusaSlicer: ", "Tiskárna „": "Printer “", "“. Nejvyšší akcelerace v profilu ": "”. Highest "
     "acceleration in the profile ", " (jiná tiskárna)": " (different printer)",
+    "Tovární profil 0.20mm SPEED: vnější perimetry ": "Factory profile 0.20mm SPEED: external perimeters ",
+    "Tovární profil STRUCTURAL: vnější perimetry ": "Factory profile STRUCTURAL: external perimeters ",
+    " mm/s², strop stroje ": " mm/s², machine limit ",
+    "Strop stroje v tichém režimu 2500 mm/s² omezí vnější perimetry profilu SPEED.":
+        "The stealth mode machine limit of 2500 mm/s² caps the external perimeters of the SPEED profile.",
+    "Bez vazby na profil: vnější perimetry 4000 mm/s².": "Not tied to a profile: external perimeters 4000 mm/s².",
+    "“. Vnější perimetry ": "”. External perimeters ", ", strop stroje ": ", machine limit ",
+    " (omezí vnější perimetry).": " (caps the external perimeters).",
+    "Varianty nastavení": "Setting options", "Testovací věž…": "Test tower…",
     # --- měření ---
     "Postupně proveď všechny testy ze seznamu. Před každým nastav senzor podle pokynu.":
         "Run all tests in the list one by one. Before each, mount the sensor as instructed.",

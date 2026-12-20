@@ -10,7 +10,7 @@ Desktopová aplikace pro Windows s průvodcem pro tiskárnu Prusa MK3.5 (MK4, MK
 3. vyhodnotí všechna měření najednou,
 4. doporučí nastavení input shaperu, které jde rovnou poslat do tiskárny.
 
-Volitelně vytvoří PDF report a testovací věž. Rozhraní je **česky i anglicky** (přepínač na úvodní stránce), PDF report i souhrn se vytvoří ve zvoleném jazyce.
+Volitelně vytvoří stručný PDF report; testovací věž je samostatný volitelný nástroj. Rozhraní je **česky i anglicky** (přepínač na úvodní stránce), PDF report i souhrn se vytvoří ve zvoleném jazyce.
 
 ## Jak spustit na Windows
 
@@ -33,22 +33,24 @@ Aplikace pozná model z `M115`. MK4 má tříosý akcelerometr (volitelný dopln
 | Krok | Co se děje |
 |---|---|
 | Připojení | Výběr COM portu, `M115` (kontrola MK3.5 a verze firmwaru: do 9.2.0 akcelerometr ±2 g, od 9.2.1 ±4 g), záloha aktuálního `M593`, strop akcelerace stroje (`M201` z `M503`). Volba **Simulace** přehraje měření ze 7. 12. 2026 bez tiskárny. Tlačítko **Otevřít uložené měření** přeskočí rovnou na výsledky. |
-| Nastavení | Testy: rychlý (1, 2), standardní (1, 6, 2), důkladný (1–7). Polohy: jen střed, kříž (5, výchozí), mřížka 3×3. Kritéria: akcelerace z profilu vybraného v PrusaSliceru (pokud je na PC), jinak MK3.5 SPEED (shaper musí unést 4000 mm/s² s rezervou 5 % při vyhlazení 0,12 mm), STRUCTURAL, tichý režim, obecné. Odhad doby měření. |
-| Měření | Pro každý test: pokyn, kam a jak natočit senzor → **Zkontrolovat natočení** (`M958` 20 Hz) → **Spustit měření**: všechny polohy testu za sebou (`G1` do polohy, rozmítání `M958` bod po bodu, živý graf). `M958` nemění shaper a nemůže shodit firmware jako `M959` u křížových testů (ZV tlumení ≥ 1 → chybová obrazovka). Když měřená amplituda dojde blízko rozsahu čipu, poloha se změří znovu se slabším buzením. Po pádu nebo odpojení se aplikace sama znovu připojí a dokončí zbývající polohy. **STOP** = `M112`. Testy se senzorem na podložce jedou ve výšce Z 60 mm, aby hlava nenarazila do senzoru. Testy jsou pojmenované podle toho, co měří (např. „Podložka · buzení Y“), číslo je jen typ testu, ne pořadí, a ke každému je vysvětlení. |
-| Výsledky | Volba **priority**: ostřejší rohy, vyvážené (výchozí) nebo víc potlačení vibrací. U každé varianty filtr, zbytek vibrací a vyhlazení rohů při akceleraci perimetrů i výplně se slovním hodnocením. Doporučení pro X a Y s G-kódem, varianta jen z typů v menu tiskárny, srovnání s Klipperem, průvodcem na displeji a původním nastavením. Grafy. Akceleraci a vyhlazení lze změnit a přepočítat. |
-| Použít | **Odeslat do tiskárny** (platí do restartu), **Uložit natrvalo** (`M593 W1`), **Vrátit původní**. Dále **PDF report** a volitelně **testovací věž**. |
+| Nastavení | Testy: rychlý (1, 2), standardní (1, 6, 2), důkladný (1–7). Polohy: jen střed, kříž (5, výchozí), mřížka 3×3. Kritéria: akcelerace vnějších perimetrů z tiskového profilu vybraného v PrusaSliceru (pokud je na PC), jinak tovární profily Prusa (MK3.5 SPEED 3000 mm/s², STRUCTURAL, tichý režim, obecné). Limity stroje (`machine_max_acceleration_x/y`, `M201`) jsou jen horní strop. Odhad doby měření. |
+| Měření | Pro každý test: pokyn, kam a jak natočit senzor → **Zkontrolovat natočení** (`M958` 20 Hz) → **Spustit měření**: všechny polohy testu za sebou (`G1` do polohy, rozmítání `M958` bod po bodu, živý graf). `M958` nemění shaper a nemůže shodit firmware jako `M959` u křížových testů (ZV tlumení ≥ 1 → chybová obrazovka). Když měřená amplituda dojde blízko rozsahu čipu, poloha se změří znovu se slabším buzením. Po pádu nebo odpojení se aplikace sama znovu připojí a dokončí zbývající polohy. **STOP** = `M112`. Testy se senzorem na podložce jedou ve výšce Z 60 mm, aby hlava nenarazila do senzoru. Testy jsou pojmenované podle toho, co měří (např. „Podložka · buzení Y“), číslo je jen typ testu, ne pořadí, a ke každému je vysvětlení. QR kód a odkaz vedou na návod Prusa s fotkami správného umístění akcelerometru (MK3.5 nebo MK4). |
+| Výsledky | Volba **kritéria vyhlazení** při akceleraci vnějších perimetrů: **jemný** ≤ 0,10 mm (prakticky nerozeznatelné), **vyvážený** ≤ 0,20 mm (mírné zakulacení ostrých rohů, pro běžné tisky v pořádku, výchozí) nebo **agresivní** > 0,20 mm (znatelné zaoblení, nejsilnější potlačení vibrací). Záložka *Varianty nastavení* ukazuje karty: doporučené nastavení (filtr, frekvence, G-kód), alternativy, které se opravdu liší, tovární a původní nastavení před laděním; každá s grafem zbytkových vibrací X+Y a vyhlazení podle akcelerace ve stejném měřítku a barevným dopadem oproti doporučení. Záložky os ukazují naměřená data. Dělič dovolí zvětšit plochu grafů. |
+| Použít | **Odeslat do tiskárny** (platí do restartu), **Uložit natrvalo** (`M593 W1`), **Vrátit původní**. Dále **PDF report**: extrakt naměřených dat, postup, kritéria a karty nastavení; nastavení jen přes menu je jen poznámka na konci. |
 
 Každé měření se ukládá do `Dokumenty\InputShaperTuner\<datum_čas>\`: surové výstupy `test_N_<poloha>.txt` (s hlavičkou: firmware, buzení, poloha), `project.json` a výsledky ve `vysledky\`.
+
+**Testovací věž** (postranní panel, volitelně, kdykoli): vloží nastavení shaperu po pásmech do nasliceované věže (textový `.gcode`). Po měření se pásma předvyplní z karet nastavení, bez měření je zadáš ručně.
 
 ## Příkazová řádka (volitelně)
 
 ```
 pip install -r requirements.txt
 python -m tuner analyze data/2026-12-07/project.json      # grafy + souhrn.md
-python -m tuner report  data/2026-12-07/project.json      # PDF
+python -m tuner report  data/2026-12-07/project.json --accel 3000 --preference vyvazeny   # PDF
 python -m tuner tower vez.gcode -o vez_X.gcode --band X=EI@58 --band X=EI@55 --fixed Y=EI@49.2
 python -m tuner rate data/2026-12-07/project.json --schedule vez_X.rozvrh.json --score 1=5 2=3
-python -m pytest tests                                     # 31 testů
+python -m pytest tests                                     # 40 testů
 ```
 
 ## Struktura
@@ -62,6 +64,7 @@ python -m pytest tests                                     # 31 testů
 | `tuner/parse.py` | parser výstupu M959/M958 |
 | `tuner/analysis.py` | odezva osy, špičky, tlumení, výběr shaperu |
 | `tuner/shapers.py` | shapery (vzorce z firmwaru), metriky podle Klipperu |
+| `tuner/scenarios.py` | karty nastavení: doporučené, alternativy, tovární/původní, jen z menu |
 | `tuner/report.py`, `tuner/pdf.py` | grafy, souhrn, PDF |
 | `tuner/tower.py`, `tuner/validation.py` | volitelná testová věž a její hodnocení |
 | `tuner/selftest.py` | automatický průchod průvodcem v simulaci (`TUNER_SELFTEST=1`) |
@@ -71,6 +74,7 @@ python -m pytest tests                                     # 31 testů
 - Verze 0.4: správný strop akcelerace z profilů PrusaSliceru (M201 X/Y místo zděděné hodnoty 1250 „extruding“), křížové testy bez falešných špiček, vyhlazení při akceleraci tisku, volba priority, CZ/EN, terminál, bezpečná výška Z u testů podložky. Ověřeno na skutečném měření MK3.5 v 5 polohách: X 2HUMP_EI 63 Hz, Y EI 53 Hz (vyvážené) / 2HUMP_EI 58 Hz (víc potlačení).
 - Verze 0.4.1: PDF report, souhrn i grafy ve zvoleném jazyce (česky nebo anglicky), tabulka priorit se vejde do okna.
 - Verze 0.4.2: přepnutí jazyka už aplikaci neshodí (okno se přestaví na místě místo nového spuštění exe).
+- Verze 0.5: kritérium vyhlazení ve třech třídách (jemný / vyvážený / agresivní) podle volby uživatele; hodnocení při akceleraci vnějších perimetrů z profilu, strop stroje jen horní mez; nový stručný PDF report s kartami nastavení (doporučené, alternativy, tovární a původní nastavení, barevné dopady, stejné měřítko grafů, popisky nepřekrývají křivky); větší plocha grafů v aplikaci; testovací věž jako samostatný volitelný nástroj; QR kód a odkaz na návod Prusa k umístění akcelerometru; žádné zmínky o osobních profilech.
 - Verze 0.4.3: vyhlazení rohů se hodnotí při akceleraci vnějších perimetrů (výplň a přejezdy se nepočítají); nižší strop M201 z tiskárny se ukáže jako viditelná volba místo tichého snížení profilu; výpis nastavení tiskárny (M503) se ukládá k měření.
 - Verze 0.3.2: oprava občasného pádu po měření nebo při zavření (uvolnění běžícího vlákna Qt). project.json se ukládá průběžně po každém měření.
 - Verze 0.3.1: volitelná „Poznámka k senzoru“ v Nastavení (uloží se do měření a reportu), např. pro porovnání senzoru na podložce vepředu a vzadu.

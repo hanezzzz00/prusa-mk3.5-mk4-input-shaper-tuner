@@ -14,7 +14,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal, Slot
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
-from PySide6.QtWidgets import (QHeaderView, QApplication, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
+from PySide6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QDialog, QDoubleSpinBox, QFileDialog, QFormLayout,
                                QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QListWidget,
                                QListWidgetItem, QMessageBox, QPlainTextEdit, QPushButton, QRadioButton, QScrollArea,
                                QSizePolicy, QTabWidget, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget, QWizard,
@@ -29,7 +29,7 @@ from matplotlib.figure import Figure  # noqa: E402
 from . import __version__  # noqa: E402
 from . import criteria as C  # noqa: E402
 from . import shapers as S  # noqa: E402
-from .i18n import tr  # noqa: E402
+from .i18n import pick, tr  # noqa: E402
 from .firmware import FwProfile, check_clipping, profile  # noqa: E402
 from .printer import (Aborted, ConnectionLost, Link, Printer, PrinterError, SerialTransport,  # noqa: E402
                       ShaperBackup, SimulatedTransport, list_ports)
@@ -319,7 +319,7 @@ class State:
         self.smoothing = self.criteria.target_smoothing
         self.mode = "standard"
         self.pos_key = "kriz"
-        self.variant = "potlaceni"  # ostre | vyvazene | potlaceni; výchozí co nejvíc potlačit rezonance (volba na stránce výsledků)
+        self.variant = C.DEFAULT_PREFERENCE  # třída vyhlazení: jemny | vyvazeny | agresivni (volba na stránce výsledků)
         self.sensor_note = ""  # kde je senzor upevněný (volitelná poznámka, uloží se k měření)
         self.f_from, self.f_to, self.f_step = 15.0, 100.0, 1.0
         self.out_base = Path.home() / "Documents" / "InputShaperTuner"
@@ -486,6 +486,11 @@ class SidePanel(QWidget):
         self.b_term.setToolTip("Komunikace s tiskárnou a vlastní G-kód")
         self.b_term.setEnabled(False)
         lay.addWidget(self.b_term)
+        self.b_tower = QPushButton(pick("Testovací věž…", "Test tower…"))
+        self.b_tower.setToolTip(pick("Volitelné: vložit nastavení input shaperu po pásmech do nasliceované věže a porovnat je na výtisku. "
+                                     "Funguje samostatně i po měření.", "Optional: insert input shaper settings band by band "
+                                     "into a sliced tower and compare them on the print. Works on its own and after measuring."))
+        lay.addWidget(self.b_tower)
         self.status = QLabel("")
         self.status.setWordWrap(True)
         self.status.setStyleSheet("color:#94a3b8; font-size:9pt")
@@ -676,6 +681,8 @@ class ConnectPage(QWizardPage):
             cfg = json.loads(Path(fn).read_text(encoding="utf-8"))
             self.st.print_accel = float(cfg.get("print_accel", self.st.print_accel))
             self.st.smoothing = float(cfg.get("target_smoothing", self.st.smoothing))
+            self.st.variant = cfg.get("preference", self.st.variant)
+            self.st.machine_accel = float(cfg.get("machine_accel", 0)) or self.st.machine_accel
         except Exception as e:  # noqa: BLE001
             QMessageBox.warning(self, APP_NAME, f"Soubor nejde načíst: {e}")
             return
@@ -733,10 +740,11 @@ class SettingsPage(QWizardPage):
         self.acc = self._spin(500, 20000, st.print_accel, 0, " mm/s²")
         self.acc.valueChanged.connect(self.edited)
         form.addRow("Akcelerace vnějších perimetrů:", self.acc)
-        self.sm = self._spin(0.05, 0.3, st.smoothing, 3, " mm")
-        self.sm.setSingleStep(0.01)
-        self.sm.valueChanged.connect(self.edited)
-        form.addRow("Max. vyhlazení rohů:", self.sm)
+        form.addRow("", info_label(pick("<small>Vyhlazení rohů se hodnotí při akceleraci vnějších perimetrů. Strop stroje je jen horní mez. "
+                                        "Kritérium vyhlazení (jemný / vyvážený / agresivní input shaper) zvolíš u výsledků.</small>",
+                                        "<small>Corner smoothing is evaluated at the external perimeter acceleration. The machine "
+                                        "limit is only an upper bound. You choose the smoothing criterion (gentle / balanced / "
+                                        "aggressive input shaper) with the results.</small>")))
         self.crit_note = info_label("")
         form.addRow("", self.crit_note)
         # Tiskárna hlásí nižší strop M201 než profil: uživatel vybere, podle čeho hodnotit (výchozí je profil)
@@ -855,7 +863,7 @@ class SettingsPage(QWizardPage):
         if self._filling:
             return
         if c is None:
-            self.crit_note.setText("<small>Vlastní hodnoty, rezerva akcelerace 5 %.</small>")
+            self.crit_note.setText(pick("<small>Vlastní akcelerace vnějších perimetrů.</small>", "<small>Custom external perimeter acceleration.</small>"))
             return
         self._filling = True
         acc = c.print_accel
@@ -868,7 +876,6 @@ class SettingsPage(QWizardPage):
             if self.cap_printer.isChecked():
                 acc = cap
         self.acc.setValue(acc)
-        self.sm.setValue(c.target_smoothing)
         self._filling = False
         if low:
             extra = (f" <b style='color:{WARN}'>Tiskárna teď hlásí strop M201 {cap:.0f} mm/s², nižší než profil "
@@ -877,7 +884,7 @@ class SettingsPage(QWizardPage):
             extra = f" Strop stroje z tiskárny (M201): {cap:.0f} mm/s²."
         else:
             extra = ""
-        self.crit_note.setText(f"<small>{c.note}{extra} Vyhlazení 0,12 mm je výchozí hodnota Klipperu.</small>")
+        self.crit_note.setText(f"<small>{c.note}{extra}</small>")
 
     def edited(self, *_):
         if self._filling:
@@ -885,11 +892,11 @@ class SettingsPage(QWizardPage):
         c = self.crit.currentData()
         capped = self._low and self.cap_printer.isChecked()
         target = self.st.machine_accel if capped else (c.print_accel if c is not None else 0)
-        if c is not None and (abs(self.acc.value() - target) > 0.5 or abs(self.sm.value() - c.target_smoothing) > 1e-4):
+        if c is not None and abs(self.acc.value() - target) > 0.5:
             self._filling = True
             self.crit.setCurrentIndex(self.crit.count() - 1)
             self._filling = False
-            self.crit_note.setText("<small>Vlastní hodnoty, rezerva akcelerace 5 %.</small>")
+            self.crit_note.setText(pick("<small>Vlastní akcelerace vnějších perimetrů.</small>", "<small>Custom external perimeter acceleration.</small>"))
 
     def update_estimate(self):
         mb, pb = self.modes.checkedButton(), self.pos.checkedButton()
@@ -909,15 +916,19 @@ class SettingsPage(QWizardPage):
         st.mode = self.modes.checkedButton().property("key")
         st.pos_key = self.pos.checkedButton().property("key")
         st.f_from, st.f_to, st.f_step = self.f0.value(), self.f1.value(), self.fs.value()
-        st.print_accel, st.smoothing = self.acc.value(), self.sm.value()
+        st.print_accel = self.acc.value()
+        st.smoothing = C.preference(st.variant).search
         c = self.crit.currentData()
         if c is None:
-            c = C.Criteria("vlastni", "Vlastní", st.print_accel, 0, st.smoothing, 1.05)
+            c = C.Criteria("vlastni", "Vlastní", st.print_accel, st.print_accel, st.smoothing, 1.0,
+                           machine_accel=st.machine_accel or 0.0)
         elif abs(c.print_accel - st.print_accel) > 0.5:  # vybraný strop tiskárny M201 (viditelná volba)
             from dataclasses import replace
 
             c = replace(c, name=c.name + f" (strop tiskárny M201 {st.print_accel:.0f} mm/s², profil {c.print_accel:.0f})",
-                        print_accel=st.print_accel)
+                        print_accel=st.print_accel,
+                        machine_accel=st.print_accel if st.machine_accel and st.print_accel >= st.machine_accel - 0.5
+                        else c.machine_accel)
         st.criteria = c
         st.out_base = Path(self.outdir.text())
         st.sensor_note = self.note.currentText().strip()
@@ -980,6 +991,10 @@ class MeasurePage(QWizardPage):
         cl.addLayout(btns)
         self.msg = info_label("")
         cl.addWidget(self.msg)
+        self.help_box = QWidget()
+        self.help_lay = QVBoxLayout(self.help_box)
+        self.help_lay.setContentsMargins(0, 0, 0, 0)
+        cl.addWidget(self.help_box)
         right.addWidget(fr)
         self.canvas = LiveCanvas()
         self.canvas.setMinimumHeight(260)
@@ -993,6 +1008,11 @@ class MeasurePage(QWizardPage):
 
     # -- seznam ---------------------------------------------------------------
     def initializePage(self):
+        while self.help_lay.count():
+            w = self.help_lay.takeAt(0).widget()
+            if w:
+                w.deleteLater()
+        self.help_lay.addWidget(accel_help_widget(self.st.model))
         self.list.clear()
         for t in self.st.tests:
             self.list.addItem(QListWidgetItem(self._item_text(t)))
@@ -1117,7 +1137,8 @@ class MeasurePage(QWizardPage):
                 save_raw(st.session_dir, t, text, p)
                 try:  # project.json průběžně, aby se data i poznámka daly vyhodnotit i po předčasném zavření
                     write_project(st.session_dir, st.tests, st.printer_label, st.print_accel, st.smoothing,
-                                  st.backup, st.positions, firmware=st.firmware, criteria=st.criteria,
+                                  st.backup, st.positions, firmware=st.firmware, criteria=st.criteria, model=st.model,
+                                  machine_accel=st.machine_accel or 0.0, preference=st.variant,
                                   sensor_note=st.sensor_note)
                 except OSError:
                     pass
@@ -1232,9 +1253,116 @@ class MeasurePage(QWizardPage):
     def validatePage(self):
         st = self.st
         st.project_json = write_project(st.session_dir, st.tests, st.printer_label, st.print_accel, st.smoothing,
-                                        st.backup, st.positions, firmware=st.firmware, criteria=st.criteria,
+                                        st.backup, st.positions, firmware=st.firmware, criteria=st.criteria, model=st.model,
+                                        machine_accel=st.machine_accel or 0.0, preference=st.variant,
                                         sensor_note=st.sensor_note)
         return True
+
+
+class PixLabel(QLabel):
+    """Obrázek, který se přizpůsobí šířce (zachová poměr stran)."""
+
+    def __init__(self, path: Path | str | None = None):
+        super().__init__()
+        self._pm = QPixmap(str(path)) if path else QPixmap()
+        self.setMinimumWidth(160)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
+        self.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+
+    def hasHeightForWidth(self):
+        return not self._pm.isNull()
+
+    def heightForWidth(self, w):
+        return int(w * self._pm.height() / self._pm.width()) if not self._pm.isNull() else 0
+
+    def sizeHint(self):
+        from PySide6.QtCore import QSize
+
+        w = min(self._pm.width(), 900) if not self._pm.isNull() else 200
+        return QSize(w, self.heightForWidth(w))
+
+    def resizeEvent(self, e):
+        if not self._pm.isNull():
+            w = max(50, self.width())
+            super().setPixmap(self._pm.scaledToWidth(w, Qt.SmoothTransformation))
+            h = self.heightForWidth(w)
+            if abs(self.minimumHeight() - h) > 2:
+                self.setMinimumHeight(h)
+        super().resizeEvent(e)
+
+
+KB_ACCEL = {
+    "mk35": "https://help.prusa3d.com/guide/how-to-install-accelerometer_735910",
+    "mk4": "https://help.prusa3d.com/article/accelerometer-mk4-s-mk3-9-s_729349",
+}
+
+
+def qr_pixmap(text: str, size: int = 116) -> QPixmap | None:
+    """QR kód jako obrázek (knihovna qrcode, vykreslení přes Qt). Bez knihovny None."""
+    try:
+        import qrcode
+    except ImportError:
+        return None
+    from PySide6.QtGui import QColor, QPainter
+
+    q = qrcode.QRCode(border=2, error_correction=qrcode.constants.ERROR_CORRECT_M)
+    q.add_data(text)
+    q.make(fit=True)
+    m = q.get_matrix()
+    n = len(m)
+    cell = max(1, size // n)
+    pm = QPixmap(cell * n, cell * n)
+    pm.fill(QColor("white"))
+    p = QPainter(pm)
+    for y, row in enumerate(m):
+        for x, v in enumerate(row):
+            if v:
+                p.fillRect(x * cell, y * cell, cell, cell, QColor("black"))
+    p.end()
+    return pm
+
+
+def accel_help_widget(model: str) -> QWidget:
+    """QR kód a odkaz na návod Prusa k umístění akcelerometru."""
+    url = KB_ACCEL.get(model, KB_ACCEL["mk35"])
+    w = QWidget()
+    h = QHBoxLayout(w)
+    h.setContentsMargins(0, 4, 0, 0)
+    pm = qr_pixmap(url)
+    if pm is not None:
+        lb = QLabel()
+        lb.setPixmap(pm)
+        lb.setToolTip(url)
+        h.addWidget(lb, 0, Qt.AlignTop)
+    name = "MK4/S, MK3.9/S" if model == "mk4" else "MK3.5/S"
+    txt = info_label(pick(f"<b>Umístění akcelerometru</b> ({name})<br>Návod Prusa s fotkami správného upevnění na hlavu a podložku:"
+                          f"<br><a href='{url}'>{url}</a><br><small>Načti QR kód telefonem.</small>",
+                          f"<b>Accelerometer placement</b> ({name})<br>Prusa guide with photos of the correct mounting on the "
+                          f"head and bed:<br><a href='{url}'>{url}</a><br><small>Scan the QR code with your phone.</small>"))
+    txt.setTextInteractionFlags(Qt.TextBrowserInteraction)
+    h.addWidget(txt, 1)
+    return w
+
+
+def render_cards(project, results, pref: str, out: Path):
+    """Karty nastavení a jejich grafy (PNG). Běží ve vlákně."""
+    from . import scenarios as SC
+    from .report import plot_card_smooth, plot_card_vibr
+
+    out.mkdir(parents=True, exist_ok=True)
+    sset = SC.build(project, results, pref)
+    paths = {}
+    cards = sset.all_cards + ([sset.menu] if sset.menu else [])
+    for sc in cards:
+        tag = "_".join(f"{ax}{sh.type}{sh.freq:g}" for ax, sh in sc.shapers.items())
+        pv = out / f"app_{sc.key}_{tag}_{project.print_accel:.0f}_v.png"
+        ps = out / f"app_{sc.key}_{tag}_{project.print_accel:.0f}_s.png"
+        if not pv.exists():
+            plot_card_vibr(sc.shapers, results, pv, dpi=110)
+        if not ps.exists():
+            plot_card_smooth(sc.shapers, project.print_accel, project.machine_accel, ps, dpi=110)
+        paths[sc.key] = (pv, ps)
+    return sset, paths
 
 
 class ResultsPage(QWizardPage):
@@ -1242,8 +1370,10 @@ class ResultsPage(QWizardPage):
         super().__init__()
         self.st = st
         self.ready = False
+        self.sset = None
         self.setTitle("Výsledky a doporučené nastavení")
         lay = QVBoxLayout(self)
+        lay.setSpacing(6)
         top = QHBoxLayout()
         top.addWidget(QLabel("Akcelerace vnějších perimetrů:"))
         self.acc = QDoubleSpinBox()
@@ -1251,52 +1381,65 @@ class ResultsPage(QWizardPage):
         self.acc.setDecimals(0)
         self.acc.setSuffix(" mm/s²")
         top.addWidget(self.acc)
-        top.addWidget(QLabel("Max. vyhlazení:"))
-        self.sm = QDoubleSpinBox()
-        self.sm.setRange(0.05, 0.3)
-        self.sm.setDecimals(3)
-        self.sm.setSingleStep(0.01)
-        self.sm.setSuffix(" mm")
-        top.addWidget(self.sm)
         self.b_re = QPushButton("Přepočítat")
         self.b_re.clicked.connect(self.analyze)
         top.addWidget(self.b_re)
         top.addStretch(1)
         lay.addLayout(top)
+        top = QHBoxLayout()
+        top.addWidget(QLabel(pick("<b>Kritérium vyhlazení:</b>", "<b>Smoothing criterion:</b>")))
+        self.vgroup = QButtonGroup(self)
+        self.vbtn = {}
+        for c in C.CLASSES:
+            rb = QRadioButton(f"{c.short} ({c.range_text})")
+            rb.setProperty("key", c.key)
+            rb.setToolTip(f"{c.name}: {c.desc}")
+            self.vgroup.addButton(rb)
+            self.vbtn[c.key] = rb
+            top.addWidget(rb)
+        self.vbtn[C.DEFAULT_PREFERENCE].setChecked(True)
+        self.vgroup.buttonToggled.connect(self.variant_changed)
+        top.addStretch(1)
+        lay.addLayout(top)
+        self.crit_desc = info_label("")
+        lay.addWidget(self.crit_desc)
         self.status = info_label("")
         lay.addWidget(self.status)
         self.rec, _ = card("reccard")
+        self.rec.layout().setContentsMargins(12, 6, 12, 6)
         self.rec_lay = QGridLayout()
+        self.rec_lay.setVerticalSpacing(2)
         self.rec.layout().addLayout(self.rec_lay)
         self.rec_lay.setColumnStretch(3, 1)
-        lay.addWidget(self.rec)
-        vrow = QHBoxLayout()
-        vrow.addWidget(QLabel("<b>Priorita:</b>"))
-        self.vgroup = QButtonGroup(self)
-        self.vbtn = {}
-        for key, label in (("ostre", "Ostřejší rohy"), ("vyvazene", "Vyvážené"),
-                           ("potlaceni", "Víc potlačení vibrací (výchozí)")):
-            rb = QRadioButton(label)
-            rb.setProperty("key", key)
-            self.vgroup.addButton(rb)
-            self.vbtn[key] = rb
-            vrow.addWidget(rb)
-        self.vbtn["vyvazene"].setChecked(True)
-        self.vgroup.buttonToggled.connect(self.variant_changed)
-        vrow.addStretch(1)
-        lay.addLayout(vrow)
-        self.vtable = QTableWidget()
-        self.vtable.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        lay.addWidget(self.vtable)
         self.notes = info_label("")
-        lay.addWidget(self.notes)
+        upper = QWidget()
+        ul = QVBoxLayout(upper)
+        ul.setContentsMargins(0, 0, 0, 0)
+        ul.addWidget(self.rec)
+        ul.addWidget(self.notes)
         self.tabs = QTabWidget()
-        lay.addWidget(self.tabs, 1)
+        from PySide6.QtWidgets import QSplitter
+
+        self.split = QSplitter(Qt.Vertical)
+        self.split.addWidget(upper)
+        self.split.addWidget(self.tabs)
+        self.split.setStretchFactor(0, 0)
+        self.split.setStretchFactor(1, 1)
+        self.split.setChildrenCollapsible(True)
+        lay.addWidget(self.split, 1)
 
     def initializePage(self):
         self.acc.setValue(self.st.print_accel)
-        self.sm.setValue(self.st.smoothing)
+        self.vgroup.blockSignals(True)
+        self.vbtn.get(self.st.variant, self.vbtn[C.DEFAULT_PREFERENCE]).setChecked(True)
+        self.vgroup.blockSignals(False)
+        self._crit_text()
         self.analyze()
+
+    def _crit_text(self):
+        c = C.preference(self.st.variant)
+        self.crit_desc.setText(f"<small><b>{c.name}</b> ({c.range_text}): {c.desc}. " + pick("Vyhlazení se hodnotí při akceleraci vnějších "
+                               "perimetrů.", "Smoothing is evaluated at the external perimeter acceleration.") + "</small>")
 
     def analyze(self):
         from .analysis import analyze_axis
@@ -1308,20 +1451,26 @@ class ResultsPage(QWizardPage):
         self.status.setText("Počítám… (asi 10–30 s)")
         self.b_re.setEnabled(False)
         st = self.st
-        acc, sm = self.acc.value(), self.sm.value()
+        acc, pref = self.acc.value(), st.variant
+        out = st.project_json.parent / "vysledky"
 
         def work():
             p = Project.load(st.project_json)
-            if abs(p.print_accel - acc) > 0.5 or abs(p.target_smoothing - sm) > 1e-6:
+            if abs(p.print_accel - acc) > 0.5:
                 p.criteria = (p.criteria + " (upraveno)") if p.criteria and "upraveno" not in p.criteria else p.criteria
-            p.print_accel, p.target_smoothing = acc, sm
+                p.print_accel = acc
+            if not p.machine_accel and st.machine_accel:
+                p.machine_accel = st.machine_accel
+            p.preference = pref
+            p.target_smoothing = C.preference(pref).search
             res = [analyze_axis(p, ax) for ax in sorted({t.excited_axis for t in p.tests})]
-            write_outputs(p, res, st.project_json.parent / "vysledky")
-            return p, res
+            write_outputs(p, res, out)
+            sset, paths = render_cards(p, res, pref, out / "karty")
+            return p, res, sset, paths
 
         def done(r):
-            st.project, st.results = r
-            st.print_accel, st.smoothing = acc, sm
+            st.project, st.results, self.sset, self.paths = r
+            st.print_accel = acc
             self.show_results()
             self.b_re.setEnabled(True)
             self.ready = True
@@ -1333,132 +1482,208 @@ class ResultsPage(QWizardPage):
 
         run_async(self, work, on_done=done, on_fail=fail)
 
+    def variant_changed(self, *_):
+        from .analysis import apply_preference
+
+        b = self.vgroup.checkedButton()
+        if b is None:
+            return
+        self.st.variant = b.property("key")
+        self._crit_text()
+        st = self.st
+        if not st.results:
+            return
+        apply_preference(st.results, st.variant)
+        st.project.preference = st.variant
+        st.project.target_smoothing = C.preference(st.variant).search
+        self.ready = False
+        self.completeChanged.emit()
+        out = st.project_json.parent / "vysledky"
+        p, res, pref = st.project, st.results, st.variant
+
+        def work():
+            from .report import write_outputs
+
+            write_outputs(p, res, out)
+            return render_cards(p, res, pref, out / "karty")
+
+        def done(r):
+            self.sset, self.paths = r
+            self.show_results()
+            self.ready = True
+            self.completeChanged.emit()
+
+        run_async(self, work, on_done=done,
+                  on_fail=lambda m: self.status.setText(f"<b style='color:{BAD}'>Chyba:</b> {m}"))
+
     def show_results(self):
         from .firmware import summarize_clips
 
         st = self.st
         p = st.project
+        sset = self.sset
         while self.rec_lay.count():
             w = self.rec_lay.takeAt(0).widget()
             if w:
                 w.deleteLater()
         fw = p.fw_profile()
+        cap = pick(f", strop stroje {p.machine_accel:.0f} mm/s²", f", machine limit {p.machine_accel:.0f} mm/s²") if p.machine_accel else ""
         self.status.setText(f"{p.name} · firmware {fw.label()} · <a href='{QUrl.fromLocalFile(str(st.project_json.parent)).toString()}'>"
                             f"otevřít složku</a>"
-                            + (f"<br><small>Kritéria: {p.criteria}. Rezerva akcelerace {round((p.accel_margin - 1) * 100)} %.</small>"
-                               if p.criteria else "")
+                            + (f"<br><small>Kritéria: {p.criteria}{cap}.</small>" if p.criteria else "")
                             + (f"<br><small>Senzor: {p.sensor_note}</small>" if p.sensor_note else ""))
-        self._fill_variants()
-        for row, r in enumerate(st.results):
-            v = r.variant(st.variant) or r.variant("vyvazene")
-            e = v.pick.best if v else r.recommended.best
-            menu_e = v.menu.best if v else r.menu_pick.best
-            self.rec_lay.addWidget(big_label(f"Osa {r.axis}", 15, color="#0f766e"), row, 0)
-            self.rec_lay.addWidget(big_label(e.shaper.label(), 15), row, 1)
-            gc = QLineEdit(e.shaper.gcode(r.axis))
+        rec = sset.recommended
+        for row, (ax, sh) in enumerate(rec.shapers.items()):
+            r = next(x for x in st.results if x.axis == ax)
+            e = rec.evals[ax]
+            self.rec_lay.addWidget(big_label(f"Osa {ax}", 13, color="#0f766e"), row, 0)
+            self.rec_lay.addWidget(big_label(sh.label(), 13), row, 1)
+            gc = QLineEdit(sh.gcode(ax))
             gc.setReadOnly(True)
-            gc.setFixedWidth(240)
-            gc.setFont(QFont("Consolas", 11))
+            gc.setFixedWidth(220)
+            gc.setFont(QFont("Consolas", 10))
             self.rec_lay.addWidget(gc, row, 2)
-            note = (f"odezva {r.response.combined.max():.1f} → {e.max_after:.2f}, max. akcelerace {e.max_accel:,.0f} mm/s²"
-                    .replace(",", " "))
-            if p.perimeter_accel:
-                note += f", vyhlazení při {p.perimeter_accel:.0f} mm/s² {S.smoothing(e.shaper, p.perimeter_accel):.3f} mm"
-            if e.shaper.type not in S.MENU_TYPES:
-                note += f"<br>Typ není v menu tiskárny. Varianta z menu: <b>{menu_e.shaper.label()}</b> " \
-                        f"(odezva {menu_e.max_after:.2f})"
-            cur = r.compare.get("Původní v tiskárně")
-            if cur and e.max_after_robust >= 0.9 * cur.max_after_robust:
-                note += (f"<br><span style='color:{WARN}'>Proti současnému nastavení ({cur.shaper.label()}, zbytek "
-                         f"{cur.max_after_robust:.2f}) je zlepšení malé. Ponechat současné nastavení je v pořádku.</span>")
+            sm = rec.smoothing[ax]
+            note = (pick("odezva ", "response ") + f"{r.response.combined.max():.1f} → {e.max_after_robust:.2f} · "
+                    + pick("vyhlazení ", "smoothing ") + f"{sm:.3f} mm ({C.class_of(sm).short})")
+            if sh.type not in S.MENU_TYPES:
+                note += " · <span style='color:#b45309'>" + pick("jen G-kódem", "G-code only") + "</span>"
             self.rec_lay.addWidget(info_label(note), row, 3)
         notes = []
         for r in st.results:
-            if r.position_peaks:
-                direct_ids = {t.id for t in st.project.tests_for(r.axis) if t.direct}
-                strong = [x for x in r.position_peaks if not x.weak and x.test_id in direct_ids]
-                fs = [x.freq for x in strong]
-                if fs and len({x.position for x in strong}) > 1:
-                    lo, hi = min(fs), max(fs)
-                    notes.append(f"Osa {r.axis}: hlavní rezonance se mezi polohami mění v rozsahu {lo:.1f}–{hi:.1f} Hz.")
             for _, label, c, n in summarize_clips(r.clips):
                 notes.append(f"<span style='color:{WARN}'>Osa {r.axis}, {label}: {c.describe()}"
                              + (", měření mohlo být ořezané." if c.level == "orez" else ", blízko meze akcelerometru.") + "</span>")
         self.notes.setText("<br>".join(notes))
+        self.notes.setVisible(bool(notes))
+        cur = self.tabs.currentIndex()
         self.tabs.clear()
+        self.tabs.addTab(self._cards_tab(), pick("Varianty nastavení", "Setting options"))
         out = st.project_json.parent / "vysledky"
         for r in st.results:
-            w = QWidget()
-            v = QVBoxLayout(w)
-            v.addWidget(self._table(r))
-            if r.response.multi_position:
-                v.addWidget(self._pos_table(r))
-            for name in (f"osa_{r.axis}_filtry.png", f"osa_{r.axis}_testy.png"):
-                lb = QLabel()
-                pm = QPixmap(str(out / name))
-                lb.setPixmap(pm.scaledToWidth(900, Qt.SmoothTransformation))
-                v.addWidget(lb)
-            sc = QScrollArea()
-            sc.setWidget(w)
-            sc.setWidgetResizable(True)
-            self.tabs.addTab(sc, f"Osa {r.axis}")
+            self.tabs.addTab(self._axis_tab(r, out), f"Osa {r.axis}")
+        if 0 <= cur < self.tabs.count():
+            self.tabs.setCurrentIndex(cur)
 
-    def variant_changed(self, *_):
-        b = self.vgroup.checkedButton()
-        if b is None or not self.st.results:
-            return
-        self.st.variant = b.property("key")
-        self.show_results()
+    # -- karty ----------------------------------------------------------------
+    def _card_widget(self, sc, ref=None) -> QFrame:
+        from . import scenarios as SC
 
-    def _fill_variants(self):
-        from .analysis import smoothing_verdict
+        color = "#257de0" if ref is None else ("#6b7280" if sc.reference else "#8a8a8a")
+        fr = QFrame()
+        fr.setStyleSheet(f"QFrame#sccard {{ background: white; border: 2px solid {color}; border-radius: 8px; }}")
+        fr.setObjectName("sccard")
+        v = QVBoxLayout(fr)
+        v.setContentsMargins(0, 0, 0, 8)
+        v.setSpacing(4)
+        head = QLabel(f"<span style='font-size:12pt; font-weight:600'>{sc.title}</span>"
+                      f"<br><span style='font-size:9pt'>{sc.subtitle}</span>")
+        head.setStyleSheet(f"background:{color}; color:white; padding:6px 10px; border-top-left-radius:6px;"
+                           "border-top-right-radius:6px;")
+        v.addWidget(head)
+        row = QHBoxLayout()
+        row.setContentsMargins(10, 2, 10, 2)
+        filt = "<br>".join(f"<b>{ax}: {sh.label()}</b>" for ax, sh in sc.shapers.items())
+        go = sc.gcode_only()
+        if go and not sc.reference:
+            filt += ("<br><small style='color:#8a5a00'>⚠ " + pick("Nelze nastavit přes menu tiskárny, nutno použít G-kód.",
+                                                           "Cannot be set in the printer menu, use G-code.") + "</small>")
+        row.addWidget(info_label(filt), 2)
+        code = QPlainTextEdit("\n".join(sc.gcode(save=True)))
+        code.setReadOnly(True)
+        code.setFont(QFont("Consolas", 9))
+        code.setFixedHeight(72)
+        code.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        code.setStyleSheet("background:#f3f6fa; color:#191919;")
+        row.addWidget(code, 2)
+        if ref is not None:
+            def col(d):
+                c = "#5f5f5f" if d.sign == 0 else ("#1b8a3a" if d.sign < 0 else "#c62828")
+                return f"<span style='color:{c}; font-weight:{400 if d.sign == 0 else 600}'>{d.text}</span>"
 
-        st, p = self.st, self.st.project
-        pa = p.perimeter_accel or 3000.0
-        ia = p.infill_accel or p.print_accel  # výplň: jen pro informaci, vyhlazení tam není vidět
-        keys = ("ostre", "vyvazene", "potlaceni")
-        names = {"ostre": "Ostřejší rohy", "vyvazene": "Vyvážené", "potlaceni": "Víc potlačení"}
-        # Varianta, která je u všech os stejná jako jiná, se nenabízí zvlášť
-        for k in keys:
-            dup = all((r.variant(k) is None) or r.variant(k).same_as for r in st.results) and k != "vyvazene"
-            self.vbtn[k].setEnabled(not dup)
-            self.vbtn[k].setToolTip("Vychází stejně jako jiná varianta." if dup else "")
-        if not self.vbtn.get(st.variant, self.vbtn["vyvazene"]).isEnabled():
-            st.variant = "vyvazene"
-        self.vgroup.blockSignals(True)
-        self.vbtn[st.variant].setChecked(True)
-        self.vgroup.blockSignals(False)
-        rows = [(r, r.variant(k), k) for r in st.results for k in keys if r.variant(k) and not r.variant(k).same_as]
-        cols = ["Osa", "Varianta", "Filtr", "Zbytek\nvibrací", f"Vyhlazení\nperimetry ({pa:.0f})",
-                f"Vyhlazení\nvýplň ({ia:.0f})", "Hodnocení"]
-        t = self.vtable
-        t.clear()
-        t.setColumnCount(len(cols))
-        t.setRowCount(len(rows))
-        t.setHorizontalHeaderLabels(cols)
+            rows = "".join(
+                f"<tr><td><b>{ax}</b>&nbsp;</td><td>{pick('vibrace', 'vibration')} {col(SC.delta_rel(sc.evals[ax].max_after_robust, ref.evals[ax].max_after_robust))}"
+                f"&nbsp;&nbsp;</td><td>{pick('vyhlazení', 'smoothing')} {col(SC.delta_mm(sc.smoothing[ax], ref.smoothing[ax]))}</td></tr>"
+                for ax in sc.shapers)
+            row.addWidget(info_label("<small><b>" + pick("Dopad oproti doporučenému", "Impact vs. recommended")
+                                      + f"</b></small><table>{rows}</table>"), 3)
+        v.addLayout(row)
+        mt = "".join(f"<tr><td><b>{ax}</b>&nbsp;&nbsp;</td><td>{pick('zbytková odezva', 'residual response')} "
+                     f"{sc.evals[ax].max_after_robust:.2f}&nbsp;&nbsp;</td>"
+                     f"<td>{pick('vyhlazení', 'smoothing')} {sc.smoothing[ax]:.3f} mm ({C.class_of(sc.smoothing[ax]).short})</td></tr>"
+                     for ax in sc.shapers)
+        m = info_label(f"<small><table>{mt}</table></small>")
+        m.setContentsMargins(10, 0, 10, 0)
+        v.addWidget(m)
+        pv, ps = self.paths.get(sc.key, (None, None))
+        g = QHBoxLayout()
+        g.setContentsMargins(6, 0, 6, 0)
+        for path in (pv, ps):
+            if path:
+                g.addWidget(PixLabel(path), 1)
+        v.addLayout(g)
+        return fr
+
+    def _cards_tab(self) -> QScrollArea:
+        sset = self.sset
+        w = QWidget()
+        v = QVBoxLayout(w)
+        v.setSpacing(10)
+        v.addWidget(self._card_widget(sset.recommended))
+        if sset.alternatives:
+            v.addWidget(big_label(pick("Alternativní nastavení", "Alternative settings"), 11))
+            for sc in sset.alternatives:
+                v.addWidget(self._card_widget(sc, sset.recommended))
+        if sset.skipped:
+            v.addWidget(info_label(pick("<small>Bez samostatné varianty (shodné s doporučením): ",
+                                        "<small>No separate option (same as recommended): ")
+                                   + ", ".join(c.name for c in sset.skipped) + ".</small>"))
+        if sset.references:
+            v.addWidget(big_label(pick("Referenční nastavení", "Reference settings"), 11))
+            for sc in sset.references:
+                v.addWidget(self._card_widget(sc, sset.recommended))
+        if sset.menu:
+            v.addWidget(big_label(pick("Pokud lze tiskárnu nastavit jen přes menu", "If the printer can only be set via the menu"), 11))
+            v.addWidget(self._card_widget(sset.menu, sset.recommended))
+        v.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidget(w)
+        sc.setWidgetResizable(True)
+        return sc
+
+    def _axis_tab(self, r, out: Path) -> QScrollArea:
+        from .report import plot_raw
+
+        w = QWidget()
+        v = QVBoxLayout(w)
+        raw = out / "karty" / f"app_data_{r.axis}.png"
+        plot_raw(r, raw, size=(9, 3), dpi=110)
+        v.addWidget(PixLabel(raw))
+        v.addWidget(self._peaks_table(r))
+        if r.response.multi_position:
+            v.addWidget(self._pos_table(r))
+        v.addWidget(self._table(r))
+        for name in (f"osa_{r.axis}_testy.png",):
+            if (out / name).exists():
+                v.addWidget(PixLabel(out / name))
+        v.addStretch(1)
+        sc = QScrollArea()
+        sc.setWidget(w)
+        sc.setWidgetResizable(True)
+        return sc
+
+    def _peaks_table(self, r) -> QTableWidget:
+        t = QTableWidget(len(r.peaks), 4)
+        t.setHorizontalHeaderLabels(pick(["Frekvence", "Zesílení", "Tlumení", "Kde je vidět"], ["Frequency", "Gain", "Damping", "Seen in"]))
         t.verticalHeader().setVisible(False)
-        for i, (r, v, k) in enumerate(rows):
-            e = v.pick.best
-            s_per, s_pr = S.smoothing(e.shaper, pa), S.smoothing(e.shaper, ia)
-            same = [names[o.key] for o in r.variants if o.same_as == k]
-            vals = [r.axis, names[k] + (f" (= {', '.join(same)})" if same else ""), e.shaper.label(),
-                    f"{e.max_after_robust:.2f}", f"{s_per:.3f} mm", f"{s_pr:.3f} mm", smoothing_verdict(s_per)]
-            for j, val in enumerate(vals):
-                it = QTableWidgetItem(val)
-                if k == st.variant or st.variant in [o.key for o in r.variants if o.same_as == k]:
-                    f = it.font()
-                    f.setBold(True)
-                    it.setFont(f)
-                t.setItem(i, j, it)
-        # Úzké sloupce podle obsahu, varianta a hodnocení se dělí o zbytek šířky a zalamují se (nic se neořízne)
-        t.setWordWrap(True)
-        hh = t.horizontalHeader()
-        for j in range(len(cols)):
-            hh.setSectionResizeMode(j, QHeaderView.Stretch if j in (1, len(cols) - 1) else QHeaderView.ResizeToContents)
-        t.resizeRowsToContents()
-        h = t.horizontalHeader().height() + sum(t.rowHeight(i) for i in range(len(rows))) + 6
-        t.setFixedHeight(max(h, 60))
-        t.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        for i, p in enumerate(r.peaks):
+            for j, val in enumerate([f"{p.freq:.1f} Hz", f"{p.height:.2f}", f"{p.damping:.3f}" if p.damping else "–",
+                                     "; ".join(tr(x) for x in p.seen_in)]):
+                t.setItem(i, j, QTableWidgetItem(val))
+        t.resizeColumnsToContents()
+        t.horizontalHeader().setStretchLastSection(True)
+        t.setFixedHeight(34 + 28 * len(r.peaks))
+        return t
 
     def _pos_table(self, r) -> QTableWidget:
         from .report import position_matrix
@@ -1472,7 +1697,7 @@ class ResultsPage(QWizardPage):
             for j, v in enumerate([label, *cells, rng]):
                 t.setItem(i, j, QTableWidgetItem(v))
         t.resizeColumnsToContents()
-        t.setMinimumHeight(34 + 28 * len(rows))
+        t.setFixedHeight(34 + 28 * len(rows))
         t.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         return t
 
@@ -1483,16 +1708,18 @@ class ResultsPage(QWizardPage):
         items.append(("Klipper", r.klipper_pick.klipper))
         if r.wizard_eval:
             items.append(("Průvodce na displeji", r.wizard_eval))
-        items += list(r.compare.items())
+        from .scenarios import FACTORY, ORIGINAL
+
+        items += [(n, e) for n, e in r.compare.items() if n in (ORIGINAL, FACTORY)]
         cols = ["", "Filtr", "Zbytek na špičkách", "Max. odezva", "±posun",
-                f"Vyhlazení při {self.st.project.print_accel:.0f} mm/s²", "Max. akcelerace"]
+                f"Vyhlazení při {self.st.project.print_accel:.0f} mm/s²"]
         t = QTableWidget(len(items), len(cols))
         t.setHorizontalHeaderLabels(cols)
         t.verticalHeader().setVisible(False)
         for i, (name, e) in enumerate(items):
             vals = [name, e.shaper.label(),
                     " · ".join(f"{f:.1f}: {v*100:.0f} %" for f, v in e.peak_residuals.items()),
-                    f"{e.max_after:.2f}", f"{e.max_after_robust:.2f}", f"{e.smoothing:.3f} mm", f"{e.max_accel:,.0f}".replace(",", " ")]
+                    f"{e.max_after:.2f}", f"{e.max_after_robust:.2f}", f"{e.smoothing:.3f} mm"]
             for j, v in enumerate(vals):
                 it = QTableWidgetItem(v)
                 if i == 0:
@@ -1501,7 +1728,7 @@ class ResultsPage(QWizardPage):
                     it.setFont(f)
                 t.setItem(i, j, it)
         t.resizeColumnsToContents()
-        t.setMinimumHeight(30 + 28 * len(items))
+        t.setFixedHeight(34 + 28 * len(items))
         t.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         return t
 
@@ -1558,20 +1785,12 @@ class ApplyPage(QWizardPage):
         self.rstatus = info_label("")
         lay.addWidget(self.rstatus)
 
-        g3 = QGroupBox("Volitelně: ověřit tiskem")
-        g3l = QHBoxLayout(g3)
-        g3l.addWidget(info_label("Do nasliceované ringing věže (textový .gcode) vloží po pásmech doporučené nastavení "
-                                 "a alternativy, aby šly porovnat na výtisku."))
-        b = QPushButton("Vytvořit testovací věž…")
-        b.clicked.connect(self.tower)
-        g3l.addWidget(b)
-        lay.addWidget(g3)
         lay.addStretch(1)
 
     def chosen(self):
         out = []
         for r in self.st.results:
-            v = r.variant(self.st.variant) or r.variant("vyvazene")
+            v = r.variant(self.st.variant) or r.variant(C.DEFAULT_PREFERENCE)
             if v:
                 e = v.menu.best if self.rb_menu.isChecked() else v.pick.best
             else:
@@ -1632,7 +1851,7 @@ class ApplyPage(QWizardPage):
         self.rstatus.setText("Vytvářím PDF…")
 
         def work():
-            return build_pdf(st.project, st.results, out, load_validation(st.project_json))
+            return build_pdf(st.project, st.results, out, load_validation(st.project_json), pref=st.variant)
 
         def done(p):
             self.rstatus.setText(f"<b style='color:#15803d'>Report uložen:</b> <a href='{QUrl.fromLocalFile(str(p)).toString()}'>{p}</a>")
@@ -1641,38 +1860,171 @@ class ApplyPage(QWizardPage):
 
         run_async(self, work, on_done=done, on_fail=lambda m: self.rstatus.setText(f"<b style='color:#b91c1c'>Chyba:</b> {m}"))
 
-    def tower(self):
+
+class TowerDialog(QDialog):
+    """Volitelná testovací věž: vloží nastavení po pásmech do nasliceovaného G-kódu.
+
+    Funguje samostatně (pásma zadaná ručně) i po měření (pásma předvyplněná z karet nastavení).
+    """
+
+    def __init__(self, st: State, parent=None):
+        super().__init__(parent)
+        self.st = st
+        self.setWindowTitle(pick("Testovací věž (volitelné)", "Test tower (optional)"))
+        self.resize(720, 560)
+        lay = QVBoxLayout(self)
+        lay.addWidget(info_label(pick(
+            "Vloží nastavení input shaperu po pásmech do nasliceované věže nebo kostky (textový .gcode z PrusaSliceru, "
+            "ne .bgcode). Na výtisku pak porovnáš pásma. Testuj vždy jednu osu, druhá zůstane pevně na zvolené hodnotě. "
+            "Kompenzace hmotnosti je ve věži vypnutá (M74 W0).",
+            "Inserts input shaper settings band by band into a sliced tower or cube (text .gcode from PrusaSlicer, not "
+            ".bgcode). Then compare the bands on the print. Test one axis at a time; the other stays fixed at the chosen "
+            "value. Mass compensation is off in the tower (M74 W0).")))
+        form = QFormLayout()
+        row = QHBoxLayout()
+        self.src = QLineEdit()
+        self.src.setPlaceholderText(pick("nasliceovaná věž .gcode", "sliced tower .gcode"))
+        row.addWidget(self.src, 1)
+        b = QPushButton("Vybrat…")
+        b.clicked.connect(self.pick_src)
+        row.addWidget(b)
+        form.addRow(pick("G-kód:", "G-code:"), row)
+        self.axis = QComboBox()
+        self.axis.addItems(["X", "Y"])
+        self.axis.currentIndexChanged.connect(self.prefill)
+        form.addRow(pick("Testovaná osa:", "Tested axis:"), self.axis)
+        self.fixed = QLineEdit()
+        self.fixed.setPlaceholderText(pick("např. EI@46 (prázdné = beze změny)", "e.g. EI@46 (empty = unchanged)"))
+        form.addRow(pick("Druhá osa pevně:", "Other axis fixed:"), self.fixed)
+        self.start = QDoubleSpinBox()
+        self.start.setRange(0.2, 50)
+        self.start.setValue(2.0)
+        self.start.setSuffix(" mm")
+        self.height_ = QDoubleSpinBox()
+        self.height_.setRange(1, 100)
+        self.height_.setValue(8.0)
+        self.height_.setSuffix(" mm")
+        hz = QHBoxLayout()
+        for w, t in ((self.start, pick("začátek", "start")), (self.height_, pick("výška pásma", "band height"))):
+            hz.addWidget(QLabel(t))
+            hz.addWidget(w)
+        hz.addStretch(1)
+        form.addRow(pick("Pásma:", "Bands:"), hz)
+        lay.addLayout(form)
+        self.table = QTableWidget(0, 3)
+        self.table.setHorizontalHeaderLabels(pick(["Typ filtru", "Frekvence [Hz]", "Popis"], ["Filter type", "Frequency [Hz]", "Description"]))
+        self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setColumnWidth(0, 130)
+        self.table.setColumnWidth(1, 120)
+        lay.addWidget(self.table, 1)
+        tb = QHBoxLayout()
+        b = QPushButton(pick("Přidat pásmo", "Add band"))
+        b.clicked.connect(lambda: self.add_row("MZV", 50.0, ""))
+        tb.addWidget(b)
+        b = QPushButton(pick("Odebrat pásmo", "Remove band"))
+        b.clicked.connect(lambda: self.table.removeRow(max(0, self.table.currentRow())) if self.table.rowCount() else None)
+        tb.addWidget(b)
+        tb.addStretch(1)
+        self.b_make = primary(QPushButton(pick("Vytvořit G-kód věže", "Create tower G-code")))
+        self.b_make.clicked.connect(self.make)
+        tb.addWidget(self.b_make)
+        b = QPushButton("Zavřít")
+        b.clicked.connect(self.reject)
+        tb.addWidget(b)
+        lay.addLayout(tb)
+        self.result = info_label("")
+        lay.addWidget(self.result)
+        if st.results:
+            axes = [r.axis for r in st.results]
+            self.axis.blockSignals(True)
+            self.axis.clear()
+            self.axis.addItems(axes)
+            self.axis.blockSignals(False)
+        self.prefill()
+
+    def add_row(self, typ: str, freq: float, desc: str):
+        i = self.table.rowCount()
+        self.table.insertRow(i)
+        cb = QComboBox()
+        cb.addItems(S.ALL_TYPES)
+        cb.setCurrentText(typ)
+        self.table.setCellWidget(i, 0, cb)
+        sp = QDoubleSpinBox()
+        sp.setRange(10, 200)
+        sp.setDecimals(1)
+        sp.setValue(freq)
+        self.table.setCellWidget(i, 1, sp)
+        self.table.setItem(i, 2, QTableWidgetItem(desc))
+
+    def prefill(self, *_):
+        """Po měření: pásma z karet nastavení (doporučené, alternativy, původní, tovární)."""
+        self.table.setRowCount(0)
+        ax = self.axis.currentText()
+        st = self.st
+        if not st.results or st.project is None:
+            for typ, f in (("MZV", 50.7), ("EI", 55.0), ("ZVD", 50.0)):
+                self.add_row(typ, f, "")
+            return
+        from . import scenarios as SC
+
+        sset = SC.build(st.project, st.results, st.variant)
+        seen = []
+        for sc in sset.all_cards:
+            sh = sc.shapers.get(ax)
+            if sh is None or any(SC.same_shaper(sh, o, 0.15) for o in seen):
+                continue
+            seen.append(sh)
+            self.add_row(sh.type, round(sh.freq, 1), sc.title)
+        other = [a for a in sset.recommended.shapers if a != ax]
+        if other:
+            o = sset.recommended.shapers[other[0]]
+            self.fixed.setText(f"{o.type}@{o.freq:g}")
+
+    def pick_src(self):
+        base = str(self.st.project_json.parent) if self.st.project_json else str(self.st.out_base)
+        fn, _ = QFileDialog.getOpenFileName(self, "Nasliceovaná věž", base, "G-kód (*.gcode)")
+        if fn:
+            self.src.setText(fn)
+
+    def make(self):
         from .tower import AxisSetting, make_plan, write_tower
 
-        fn, _ = QFileDialog.getOpenFileName(self, "Nasliceovaná věž", str(self.st.project_json.parent), "G-kód (*.gcode)")
-        if not fn:
+        src = Path(self.src.text().strip())
+        if not src.is_file():
+            QMessageBox.warning(self, APP_NAME, pick("Vyber nasliceovaný soubor .gcode.", "Select a sliced .gcode file."))
             return
-        axes = [r.axis for r in self.st.results]
-        axis = axes[0]
-        if len(axes) > 1:
-            box = QMessageBox(self)
-            box.setText("Kterou osu chceš na věži porovnat? Druhá zůstane na doporučené hodnotě.")
-            btns = {box.addButton(f"Osa {a}", QMessageBox.AcceptRole): a for a in axes}
-            box.exec()
-            axis = btns.get(box.clickedButton(), axis)
-        r = next(x for x in self.st.results if x.axis == axis)
-        cands = [r.recommended.best.shaper]
-        for e in [r.menu_pick.best, r.klipper_pick.klipper, *r.compare.values()]:
-            if not any(e.shaper.type == c.type and abs(e.shaper.freq - c.freq) < 2 for c in cands) and len(cands) < 4:
-                cands.append(e.shaper)
-        bands = [[AxisSetting(axis, c.type, round(c.freq, 1))] for c in cands]
-        fixed = [AxisSetting(o.axis, o.recommended.best.shaper.type, round(o.recommended.best.shaper.freq, 1))
-                 for o in self.st.results if o.axis != axis]
-        dst = Path(fn).with_name(Path(fn).stem + f"_IS_{axis}.gcode")
+        ax = self.axis.currentText()
+        bands = []
+        for i in range(self.table.rowCount()):
+            typ = self.table.cellWidget(i, 0).currentText()
+            f = self.table.cellWidget(i, 1).value()
+            bands.append([AxisSetting(ax, typ, round(f, 1))])
+        if not bands:
+            QMessageBox.warning(self, APP_NAME, pick("Přidej aspoň jedno pásmo.", "Add at least one band."))
+            return
+        fixed = []
+        txt = self.fixed.text().strip()
+        if txt:
+            other = "Y" if ax == "X" else "X"
+            try:
+                fixed = [AxisSetting.parse(txt if "=" in txt else f"{other}={txt}")]
+            except Exception:  # noqa: BLE001
+                QMessageBox.warning(self, APP_NAME, pick("Druhou osu zadej jako TYP@frekvence, např. EI@46.", "Enter the other axis as TYPE@frequency, e.g. EI@46."))
+                return
+        dst = src.with_name(src.stem + f"_IS_{ax}.gcode")
         try:
-            sch = write_tower(Path(fn), dst, make_plan(bands, 2.0, 8.0, fixed))
+            sch = write_tower(src, dst, make_plan(bands, self.start.value(), self.height_.value(), fixed))
         except Exception as e:  # noqa: BLE001
             QMessageBox.warning(self, APP_NAME, str(e))
             return
-        txt = "\n".join(f"pásmo {b['index']}: " + (f"{b['z_from']:g}–{b['z_to']:g} mm" if b['z_to'] is not None
-                                                   else f"od {b['z_from']:g} mm") + f"  {b['label']}" for b in sch["bands"])
-        warn = "" if sch["stats"]["bands_reached"] == len(sch["bands"]) else "\n\nPOZOR: model je nižší než poslední pásmo."
-        QMessageBox.information(self, APP_NAME, f"Uloženo: {dst}\n\n{txt}{warn}\n\nKompenzace hmotnosti je ve věži vypnutá (M74 W0).")
+        lines = "<br>".join(f"pásmo {b['index']}: " + (f"{b['z_from']:g}–{b['z_to']:g} mm" if b['z_to'] is not None
+                                                        else f"od {b['z_from']:g} mm") + f"  {b['label']}"
+                            for b in sch["bands"])
+        warn = ("" if sch["stats"]["bands_reached"] == len(sch["bands"])
+                else f"<br><b style='color:{WARN}'>" + pick("POZOR: model je nižší než poslední pásmo.",
+                                                       "WARNING: the model is lower than the last band.") + "</b>")
+        self.result.setText(f"<b style='color:{OK}'>" + pick("Uloženo:", "Saved:") + f"</b> {dst}<br>{lines}{warn}")
 
 
 class TunerWizard(QWizard):
@@ -1703,10 +2055,14 @@ class TunerWizard(QWizard):
         self.side.set_current(P_INTRO)
         self.term = None
         self.side.b_term.clicked.connect(self.open_terminal)
+        self.side.b_tower.clicked.connect(self.open_tower)
         self._tt = QTimer(self)
         self._tt.timeout.connect(lambda: self.side.b_term.setEnabled(self.st.printer is not None))
         self._tt.start(700)
         self.resize(1240, 880)
+
+    def open_tower(self):
+        TowerDialog(self.st, self).exec()
 
     def open_terminal(self):
         if self.term is None or not self.term.isVisible():
