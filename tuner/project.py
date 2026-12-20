@@ -50,10 +50,13 @@ class Project:
     path: Path
     name: str
     printer: str = ""
-    print_accel: float = 4000.0  # mm/s², z profilu (M201 / M204)
-    target_smoothing: float = 0.12
-    accel_margin: float = 1.1  # rezerva max. akcelerace shaperu nad akcelerací tisku
-    perimeter_accel: float = 0.0  # akcelerace vnějších perimetrů (informace v reportu), 0 = neuvedeno
+    print_accel: float = 3000.0  # mm/s², akcelerace vnějších perimetrů z profilu (oříznutá stropem stroje)
+    target_smoothing: float = 0.20  # mez zvolené třídy vyhlazení (informace, třídy viz criteria.CLASSES)
+    accel_margin: float = 1.0  # rezerva max. akcelerace shaperu nad akcelerací vnějších perimetrů
+    perimeter_accel: float = 0.0  # akcelerace vnějších perimetrů z profilu před oříznutím, 0 = neuvedeno
+    machine_accel: float = 0.0  # strop stroje (M201 / machine_max_acceleration), 0 = neznámý
+    preference: str = "vyvazeny"  # zvolená třída vyhlazení: jemny | vyvazeny | agresivni
+    model: str = ""  # mk35 | mk4 (prázdné = odhad z názvu tiskárny)
     infill_accel: float = 0.0  # nejvyšší akcelerace výplně (informace), 0 = neuvedeno
     typical_print_mass_g: list[float] = field(default_factory=lambda: [100.0, 300.0])
     weight_adjust_y: dict = field(default_factory=lambda: {"frequency_delta": -20.0, "mass_limit": 800.0})
@@ -94,10 +97,13 @@ class Project:
             path=base,
             name=cfg.get("name", base.name),
             printer=cfg.get("printer", ""),
-            print_accel=float(cfg.get("print_accel", 4000.0)),
-            target_smoothing=float(cfg.get("target_smoothing", 0.12)),
-            accel_margin=float(cfg.get("accel_margin", 1.1)),
+            print_accel=float(cfg.get("print_accel", 3000.0)),
+            target_smoothing=float(cfg.get("target_smoothing", 0.20)),
+            accel_margin=float(cfg.get("accel_margin", 1.0)),
             perimeter_accel=float(cfg.get("perimeter_accel", 0.0)),
+            machine_accel=float(cfg.get("machine_accel", 0.0)),
+            preference=cfg.get("preference", "vyvazeny"),
+            model=cfg.get("model", ""),
             infill_accel=float(cfg.get("infill_accel", 0.0)),
             typical_print_mass_g=list(cfg.get("typical_print_mass_g", [100.0, 300.0])),
             weight_adjust_y=cfg.get("weight_adjust_y", {"frequency_delta": -20.0, "mass_limit": 800.0}),
@@ -109,6 +115,13 @@ class Project:
             criteria=cfg.get("criteria", ""),
             tests=tests,
         )
+
+    @property
+    def printer_model(self) -> str:
+        if self.model:
+            return self.model
+        n = self.printer.upper()
+        return "mk4" if ("MK4" in n or "MK3.9" in n) else "mk35"
 
     def fw_profile(self, t: TestRun | None = None):
         from .firmware import profile

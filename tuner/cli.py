@@ -19,8 +19,10 @@ def _load(args) -> Project:
     p = Project.load(args.project)
     if getattr(args, "accel", None):
         p.print_accel = args.accel
-    if getattr(args, "smoothing", None):
-        p.target_smoothing = args.smoothing
+    if getattr(args, "preference", None):
+        p.preference = args.preference
+    if getattr(args, "machine", None):
+        p.machine_accel = args.machine
     if getattr(args, "perimeter", None):
         p.perimeter_accel = args.perimeter
     if getattr(args, "margin", None):
@@ -33,19 +35,20 @@ def _analyze(p: Project):
 
 
 def _print_summary(results, project=None):
+    from . import criteria as C
     from . import shapers as S
 
     for r in results:
         e = r.recommended.best
-        print(f"{r.axis}: {e.shaper.label():18s} {e.shaper.gcode(r.axis)}  (max. odezva {e.max_after:.2f}, "
-              f"max. akcelerace {e.max_accel:.0f} mm/s²)")
+        print(f"{r.axis}: {e.shaper.label():18s} {e.shaper.gcode(r.axis)}  (max. odezva {e.max_after_robust:.2f})")
         if project is not None:
-            pa = project.perimeter_accel or 3000
+            pa = project.print_accel
             for v in r.variants:
                 b = v.pick.best
-                print(f"   {v.key:9s} ≤{v.limit:.3f} mm: {b.shaper.label():18s} zbytek {b.max_after_robust:.2f}, "
-                      f"vyhlazení {S.smoothing(b.shaper, pa):.3f} mm @ {pa:.0f}, {S.smoothing(b.shaper, project.print_accel):.3f} mm"
-                      f" @ {project.print_accel:.0f}; z menu {v.menu.best.shaper.label()}")
+                sm = S.smoothing(b.shaper, pa)
+                print(f"   {v.key:9s} ≤{v.limit:.2f} mm: {b.shaper.label():18s} zbytek {b.max_after_robust:.2f}, "
+                      f"vyhlazení {sm:.3f} mm @ {pa:.0f} ({C.class_of(sm).short}); z menu {v.menu.best.shaper.label()}"
+                      + (f"  [= {v.same_as}]" if v.same_as else ""))
 
 
 def main(argv=None) -> int:
@@ -56,9 +59,11 @@ def main(argv=None) -> int:
         a = sub.add_parser(name, help=hlp)
         a.add_argument("project", type=Path, help="project.json s popisem testů")
         a.add_argument("-o", "--out", type=Path, help="výstup (analyze: složka, report: soubor .pdf)")
-        a.add_argument("--accel", type=float, help="akcelerace tisku [mm/s²] (přepíše project.json)")
-        a.add_argument("--smoothing", type=float, help="cílové vyhlazení [mm] (přepíše project.json)")
-        a.add_argument("--perimeter", type=float, help="akcelerace vnějších perimetrů [mm/s²] (přepíše project.json)")
+        a.add_argument("--accel", type=float, help="akcelerace vnějších perimetrů [mm/s²] (přepíše project.json)")
+        a.add_argument("--preference", choices=("jemny", "vyvazeny", "agresivni"),
+                       help="třída vyhlazení: jemny ≤0,10 / vyvazeny ≤0,20 (výchozí) / agresivni >0,20 mm")
+        a.add_argument("--machine", type=float, help="strop stroje [mm/s²], jen do grafu a hlavičky")
+        a.add_argument("--perimeter", type=float, help="akcelerace vnějších perimetrů z profilu před oříznutím [mm/s²]")
         a.add_argument("--margin", type=float, help="rezerva akcelerace, např. 1.05 (přepíše project.json)")
         a.add_argument("--lang", choices=("cs", "en"), help="jazyk výstupu (výchozí TUNER_LANG, jinak cs)")
 
@@ -103,8 +108,8 @@ def main(argv=None) -> int:
             return 1
         c = prusaslicer.criteria_from(sp)
         print(f"tisk: {sp.print_name}\ntiskárna: {sp.printer_name}\nakcelerace: {sp.accels}\nstroj: {sp.machine}")
-        print(f"kritéria: viditelné plochy {c.print_accel:.0f} mm/s², vnější perimetry {c.perimeter_accel:.0f} mm/s², "
-              f"výplň {c.infill_accel:.0f} mm/s² (přejezdy se nepočítají)")
+        print(f"kritéria: vnější perimetry {c.perimeter_accel:.0f} mm/s², hodnoceno při {c.print_accel:.0f} mm/s², "
+              f"strop stroje {c.machine_accel:.0f} mm/s²")
         return 0
 
     if args.cmd == "analyze":
@@ -118,10 +123,12 @@ def main(argv=None) -> int:
 
     elif args.cmd == "report":
         from .pdf import build_pdf
+        from .report import write_outputs
         from .validation import load_validation
 
         p = _load(args)
         results = _analyze(p)
+        write_outputs(p, results, (args.out.parent if args.out else args.project.parent / "vysledky"))
         out = args.out or (args.project.parent / "vysledky" / "input_shaper_report.pdf")
         build_pdf(p, results, out, load_validation(args.project))
         _print_summary(results, p)

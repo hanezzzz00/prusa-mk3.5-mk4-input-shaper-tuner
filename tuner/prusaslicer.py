@@ -72,26 +72,31 @@ class SlicerProfile:
     accels: dict[str, float]
     machine: dict[str, float]
 
-    def _cap(self, v: float) -> float:
-        # Strop při tisku: M201 X/Y z profilu (machine_max_acceleration_x/_y), G-kód ho posílá na začátku a před vrstvami
+    @property
+    def machine_cap(self) -> float | None:
+        """Strop stroje při tisku: M201 X/Y z profilu tiskárny (machine_max_acceleration_x/_y)."""
         xy = [x for k in ("machine_max_acceleration_x", "machine_max_acceleration_y") if (x := self.machine.get(k))]
-        return min(v, min(xy)) if xy else v
+        return min(xy) if xy else None
+
+    def _cap(self, v: float) -> float:
+        cap = self.machine_cap
+        return min(v, cap) if cap else v
 
     @property
     def max_print_accel(self) -> float:
-        """Nejvyšší akcelerace extruze (bez přejezdů a první vrstvy)."""
+        """Nejvyšší akcelerace extruze (bez přejezdů a první vrstvy), jen pro informaci."""
         vals = [v for k, v in self.accels.items() if k not in ("first_layer_acceleration", "travel_acceleration") and v]
         return self._cap(max(vals) if vals else 4000.0)
 
     @property
     def visible_accel(self) -> float:
-        """Akcelerace viditelných ploch: vnější perimetry a horní plochy. Podle ní se hlídá vyhlazení rohů."""
-        vals = [v for v in (self.perimeter_accel, self.accels.get("top_solid_infill_acceleration")) if v]
-        return self._cap(max(vals)) if vals else self.max_print_accel
+        """Akcelerace vnějších perimetrů oříznutá stropem stroje. Podle ní se hodnotí vyhlazení rohů."""
+        return self._cap(self.perimeter_accel) if self.perimeter_accel else self.max_print_accel
 
     @property
     def perimeter_accel(self) -> float:
-        return self.accels.get("external_perimeter_acceleration") or self.accels.get("perimeter_acceleration") or 0.0
+        return (self.accels.get("external_perimeter_acceleration") or self.accels.get("perimeter_acceleration")
+                or self.accels.get("default_acceleration") or 0.0)
 
 
 def _preset(kind: str, name: str, base: Path, vendor: dict) -> dict[str, str]:
@@ -133,9 +138,11 @@ def matches_model(sp: SlicerProfile, model: str) -> bool:
 def criteria_from(sp: SlicerProfile):
     from .criteria import Criteria
 
-    tr_ = sp.accels.get("travel_acceleration")
-    return Criteria("prusaslicer", f"Z PrusaSliceru: {sp.print_name}", sp.visible_accel, sp.perimeter_accel or 3000,
-                    infill_accel=sp.max_print_accel,
-                    note=f"Tiskárna „{sp.printer_name}“. Vyhlazení se hlídá při akceleraci viditelných ploch "
-                         f"{sp.visible_accel:.0f} mm/s² (vnější perimetry, horní plochy). Výplň {sp.max_print_accel:.0f} mm/s²"
-                         + (f" a přejezdy {tr_:.0f} mm/s²" if tr_ else "") + " vyhlazení na povrchu neovlivní.")
+    cap = sp.machine_cap
+    ext = sp.perimeter_accel or 3000
+    capped = cap is not None and ext > cap + 0.5
+    note = (f"Tiskárna „{sp.printer_name}“. Vnější perimetry {ext:.0f} mm/s²"
+            + (f", strop stroje {cap:.0f} mm/s²" if cap else "")
+            + (" (omezí vnější perimetry)." if capped else "."))
+    return Criteria("prusaslicer", f"Z PrusaSliceru: {sp.print_name}", sp.visible_accel, ext,
+                    infill_accel=sp.max_print_accel, machine_accel=cap or 0.0, note=note)
